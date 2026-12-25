@@ -7,8 +7,8 @@ from minitel.Sequence import Sequence
 
 UNDERLINE_ON = [ESC, 0x5a]
 UNDERLINE_OFF = [ESC, 0x59]
-BLINK_OFF = [ESC, 0x48]
-BLINK_ON = [ESC, 0x49]
+BLINK_ON = [ESC, 0x48]
+BLINK_OFF = [ESC, 0x49]
 INVERT_ON = [ESC, 0x5d]
 INVERT_OFF = [ESC, 0x5c]
 MASK_ON = [ESC, 0x58]

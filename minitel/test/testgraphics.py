@@ -74,6 +74,13 @@ class TestRendu(unittest.TestCase):
         self.afficher(draw_text(1, 5, 'abc'))
         self.assertGreater(self.afficher(draw_text(1, 5, '   ')), 0)
 
+    def test_clignotement(self):
+        self.afficher(draw_text(1, 1, 'ab', GraphicState(blink=True)))
+        self.afficher(draw_text(3, 1, 'cd'))
+        rangee = self.minitel.terminal.ecran[1]
+        self.assertEqual([c.clignote for c in rangee[:4]],
+                         [True, True, False, False])
+
     def test_repetition(self):
         self.assertLessEqual(self.afficher(draw_line(1, 5, 40)), 7)
 
@@ -111,6 +118,7 @@ class TestRendu(unittest.TestCase):
                 etat = GraphicState(
                     fg=alea.choice([Color.WHITE, Color.GRAY_4]),
                     invert=not mosaique and alea.random() < 0.3,
+                    blink=alea.random() < 0.2,
                     semigraphic=mosaique)
                 mixels += draw_text(x, y, texte, etat)
             self.afficher(mixels)

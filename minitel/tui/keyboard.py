@@ -12,6 +12,10 @@ class Key(Enum):
     CANCEL = auto()
     BACKSPACE = auto()
     SOMMAIRE = auto()
+    GUIDE = auto()
+    RETOUR = auto()
+    SUITE = auto()
+    REPETITION = auto()
 
 KEY_MAP = {
     (27, 79, 77): Key.ENTER,
@@ -25,6 +29,10 @@ KEY_MAP = {
     (8,): Key.BACKSPACE,
     # Touches de fonction Minitel (DC3/SEP = 0x13 + code)
     (19, 65): Key.ENTER,      # ENVOI
+    (19, 66): Key.RETOUR,
+    (19, 67): Key.REPETITION,
+    (19, 68): Key.GUIDE,
+    (19, 72): Key.SUITE,
     (19, 69): Key.CANCEL,     # ANNULATION
     (19, 70): Key.SOMMAIRE,   # SOMMAIRE
     (19, 71): Key.BACKSPACE,  # CORRECTION
