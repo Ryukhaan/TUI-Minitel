@@ -19,8 +19,9 @@ from minitel.tui.scene.base import SceneBase
 from minitel.tui.scene.manager import SceneManager
 from minitel.tui.window.ops import draw_text
 
+from .dessin import filet, image, jauge, lire, page
+
 FICHIER = Path('essais_latence.csv')
-DESSINS = Path(__file__).parent / 'dessins'
 NOTES = {'1': 'fluide', '2': 'acceptable', '3': 'énervant'}
 DIRECTIONS = {'z': (0, -1), 's': (0, 1), 'q': (-1, 0), 'd': (1, 0),
               Key.UP: (0, -1), Key.DOWN: (0, 1), Key.LEFT: (-1, 0), Key.RIGHT: (1, 0)}
@@ -56,47 +57,16 @@ INTRO = (
 )
 
 
-def _lire(nom):
-    return (DESSINS / f'{nom}.txt').read_text(encoding='ascii').splitlines()
-
-
-def _image(nom):
-    return [[int(c) for c in ligne] for ligne in _lire(nom)]
-
-
-def _jauge(x, y, longueur, valeur, maximum):
-    demis = round(valeur / maximum * longueur * 2)
-    mixels = []
-    for i in range(longueur):
-        reste = max(0, min(2, demis - 2 * i))
-        mixels.append(Mixel(x + i, y, caractere((48, 52, 60)[reste]), GraphicState(
-            fg=Color.WHITE if reste else Color.GRAY_1, semigraphic=True)))
-    return mixels
-
-
-def _filet(y):
-    return [Mixel(x, y, caractere(48), GraphicState(fg=Color.GRAY_2, semigraphic=True))
-            for x in range(1, 41)]
-
-
-def _page(*mixels):
-    """Écran complet : les cases non dessinées sont vides."""
-    cases = {(x, y): Mixel(x, y) for y in range(1, 25) for x in range(1, 41)
-             if (x, y) != (40, 24)}   # cette case ferait défiler l'écran
-    cases.update({(m.x, m.y): m for m in mixels})
-    return cases
-
-
 class EssaiLatence(SceneBase):
 
     def __init__(self):
         super().__init__()
-        self.images = {nom: _image(nom) for _, nom in LIEUX}
-        self.images['couloir'] = _image('couloir')
+        self.images = {nom: image(nom) for _, nom in LIEUX}
+        self.images['couloir'] = image('couloir')
         # Vue suivante du couloir : la même, retournée
         self.images['couloir2'] = [ligne[::-1] for ligne in self.images['couloir']]
-        self.squelette = _image('squelette')
-        self.carte = _lire('carte')
+        self.squelette = image('squelette')
+        self.carte = lire('carte')
         self.phase = 'intro'
         self.numero = self.niveau = 0
         self.notes = {}       # (numéro d'essai, niveau) -> (note, secondes)
@@ -266,7 +236,7 @@ class EssaiLatence(SceneBase):
         mixels = draw_text(1, 1, f' {titre}'.ljust(40), GraphicState(invert=True))
         for y, texte in lignes:
             mixels += draw_text(2, y, texte)
-        return list(_page(*mixels).values())
+        return list(page(*mixels).values())
 
     def _bilan(self):
         lignes, y = [], 3
@@ -314,20 +284,20 @@ class EssaiLatence(SceneBase):
 
     def _exploration(self, nom, image, rangees=14):
         """Étapes d'affichage : textes et carte d'abord, puis l'image par rangée."""
-        page = _page(*self._cadre(), *draw_text(1, 17, nom), *_filet(18), *self._carte(),
-                     *(Mixel(27, y, caractere(21), GraphicState(
-                         fg=Color.GRAY_2, semigraphic=True)) for y in range(2, 16)))
+        cases = page(*self._cadre(), *draw_text(1, 17, nom), *filet(18), *self._carte(),
+                      *(Mixel(27, y, caractere(21), GraphicState(
+                          fg=Color.GRAY_2, semigraphic=True)) for y in range(2, 16)))
         for i, (heros, pv, maximum) in enumerate(
                 (('ALDRIC', 32, 40), ('BRUNE', 18, 22), ('SILAS', 9, 25), ('MAEL', 27, 27))):
             x, y = 1 + i % 2 * 21, 19 + i // 2 * 2
-            for m in draw_text(x, y, f'{heros:7}{pv:2}/{maximum}') + _jauge(x, y + 1, 18, pv, maximum):
-                page[m.x, m.y] = m
+            for m in draw_text(x, y, f'{heros:7}{pv:2}/{maximum}') + jauge(x, y + 1, 18, pv, maximum):
+                cases[m.x, m.y] = m
 
         haut = (14 - rangees) // 2
         for m in dessiner(self.images[image][haut * 3:(haut + rangees) * 3], 1, 2 + haut):
-            page[m.x, m.y] = m
-        etapes = [[m for (x, y), m in page.items() if x > 26 or not 2 <= y <= 15]]
-        return etapes + [[page[x, y] for x in range(1, 27)] for y in range(2, 16)]
+            cases[m.x, m.y] = m
+        etapes = [[m for (x, y), m in cases.items() if x > 26 or not 2 <= y <= 15]]
+        return etapes + [[cases[x, y] for x in range(1, 27)] for y in range(2, 16)]
 
     def _pas(self, rangees):
         """La vue change à chaque pas sur ce nombre de rangées ; 0 : image fixe."""
@@ -353,15 +323,15 @@ class EssaiLatence(SceneBase):
                 (('SQUELETTE', pv, 20), ('SQUELETTE', 6, 20), ('RAT GEANT', 9, 9))):
             y = 3 + 2 * i
             mixels += draw_text(26, y, 'ABC'[i], GraphicState(invert=True))
-            mixels += draw_text(28, y, f'{nom} {vie:2}') + _jauge(28, y + 1, 13, vie, maximum)
-        mixels += _filet(14) + _filet(19)
+            mixels += draw_text(28, y, f'{nom} {vie:2}') + jauge(28, y + 1, 13, vie, maximum)
+        mixels += filet(14) + filet(19)
         for i, (heros, vie, maximum) in enumerate(
                 (('ALDRIC', 32, 40), ('BRUNE', 18, 22), ('SILAS', 9, 25), ('MAEL', 27, 27))):
             y = 15 + i
             mixels += draw_text(1, y, f'{i + 1} {heros:6}', GraphicState(invert=i == 0))
-            mixels += _jauge(14, y, 10, vie, maximum) + draw_text(25, y, f'{vie:2}/{maximum}')
+            mixels += jauge(14, y, 10, vie, maximum) + draw_text(25, y, f'{vie:2}/{maximum}')
         mixels += draw_text(1, 21, message)
-        return _page(*mixels)
+        return page(*mixels)
 
     def _coup(self, rangees):
         """Le squelette disparaît un instant, sur ce nombre de rangées."""
@@ -384,7 +354,7 @@ class EssaiLatence(SceneBase):
                 Graphics.clear_buffer()
             return self._exploration(*LIEUX[self.actions % len(LIEUX)])
         exploration = [m for etape in self._exploration('LA CRYPTE', 'crypte') for m in etape]
-        page = {(m.x, m.y): m for m in exploration}
+        cases = {(m.x, m.y): m for m in exploration}
         if self.actions % 2:
-            page.update({k: m for k, m in self._combat().items() if k[1] <= rangees})
-        return [list(page.values())]
+            cases.update({k: m for k, m in self._combat().items() if k[1] <= rangees})
+        return [list(cases.values())]
