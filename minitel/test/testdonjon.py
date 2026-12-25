@@ -2,15 +2,23 @@
 # -*- coding: utf-8 -*-
 """Tests du jeu : python -m unittest minitel.test.testdonjon"""
 
+import ast
 import random
 import unittest
 from collections import deque
+from pathlib import Path
 from unittest import mock
 
 from minitel.apps.donjon import jeu
-from minitel.apps.donjon.dessin import eclairer, image
-from minitel.apps.donjon.monde import (MONDE, PASSAGES, SOLS, TORCHE_NEUVE,
-                                       TRAVERSABLES, VERROUS, Partie)
+from minitel.apps.donjon.contenu.monde import MONDE, PASSAGES
+from minitel.apps.donjon.ecrans.arrivee import EcranArrivee
+from minitel.apps.donjon.ecrans.base import RANGEES_SCENE
+from minitel.apps.donjon.ecrans.carte import VUE_H, VUE_L, EcranCarte
+from minitel.apps.donjon.ecrans.dessin import eclairer, image
+from minitel.apps.donjon.regles.lumiere import TORCHE_NEUVE
+from minitel.apps.donjon.regles.objets import OBJETS
+from minitel.apps.donjon.regles.partie import Partie
+from minitel.apps.donjon.regles.zone import SOLS, TRAVERSABLES, VERROUS
 from minitel.simulateur.ecran import dessiner
 from minitel.test.testessai import FauxMinitel
 from minitel.tui.buffer import MinitelBuffer
@@ -26,7 +34,7 @@ LIMITE_LIEU = 792
 
 def chemin(partie, but):
     """Touches menant de la position du héros à la case `but`, ou None."""
-    zone, depart = partie.zone, (partie.x, partie.y)
+    zone, depart = partie.zone, (partie.heros.x, partie.heros.y)
     venu, file = {depart: None}, deque([depart])
     while file:
         x, y = file.popleft()
@@ -56,6 +64,31 @@ def aller(partie, signe, jouer=None):
 
 class TestMonde(unittest.TestCase):
 
+    def test_les_regles_n_affichent_rien(self):
+        """contenu/ et regles/ ignorent les écrans et le Minitel."""
+        dossier = Path(jeu.__file__).parent
+        fichiers = [*dossier.glob('contenu/*.py'), *dossier.glob('regles/*.py')]
+        self.assertGreater(len(fichiers), 5)
+        for fichier in fichiers:
+            importes = set()
+            for noeud in ast.walk(ast.parse(fichier.read_text(encoding='utf8'))):
+                if isinstance(noeud, ast.Import):
+                    importes |= {alias.name for alias in noeud.names}
+                elif isinstance(noeud, ast.ImportFrom):
+                    importes.add(noeud.module or '')
+            for module in importes:
+                self.assertFalse(module.startswith(('minitel', 'ecrans', 'jeu')),
+                                 (fichier.name, module))
+
+    def test_objets_connus_et_dessines(self):
+        for nom in OBJETS:
+            points = image(f'icone_{nom}')
+            self.assertEqual((len(points), {len(r) for r in points}), (6, {6}), nom)
+        self.assertLessEqual(set(filter(None, Partie().heros.raccourcis.values())),
+                             set(OBJETS))
+        for zone in MONDE.values():
+            self.assertLessEqual({nom for nom, _ in zone.coffres}, {'or', *OBJETS})
+
     def test_zones_valides(self):
         partie = Partie()
         for nom, zone in partie.zones.items():
@@ -77,10 +110,10 @@ class TestMonde(unittest.TestCase):
             zone = partie.zone = partie.zones[nom]
             if (nom, passage) == ('catacombes', '2'):
                 continue    # derrière la porte verrouillée
-            (partie.x, partie.y), = zone.trouver(passage)
+            (partie.heros.x, partie.heros.y), = zone.trouver(passage)
             for y, rangee in enumerate(zone.cases):
                 for x, case in enumerate(rangee):
-                    if case in SOLS | {'C'} and (x, y) != (partie.x, partie.y):
+                    if case in SOLS | {'C'} and (x, y) != (partie.heros.x, partie.heros.y):
                         # Au-delà du verrou, on passe par l'autre zone
                         if nom == 'catacombes' and (x, y) in ((28, 12), (27, 11), (28, 11)):
                             continue
@@ -124,7 +157,7 @@ class TestMonde(unittest.TestCase):
     def test_torche(self):
         partie = Partie()
         aller(partie, '2')
-        self.assertEqual(partie.torche, TORCHE_NEUVE, 'usée au grand jour')
+        self.assertEqual(partie.heros.torche.reste, TORCHE_NEUVE, 'usée au grand jour')
         partie = Partie()
         aller(partie, '1')
         partie.deplacer(-1, 0)     # s'écarte de l'escalier
@@ -138,17 +171,17 @@ class TestMonde(unittest.TestCase):
                 vues.append(len(partie.eclairees))
         self.assertEqual(niveaux, [3, 2, 1, 0])
         self.assertEqual(vues, sorted(vues, reverse=True))
-        partie.allumer()
-        self.assertEqual((partie.lumiere, partie.heros.torches), (3, 0))
-        partie.torche = 0
-        partie.allumer()
-        self.assertEqual((partie.flamme, partie.journal[-1]), (0, 'Plus de torche.'))
+        partie.utiliser('f')
+        self.assertEqual((partie.lumiere, partie.heros.objets['torche']), (3, 0))
+        partie.heros.torche.reste = 0
+        partie.utiliser('f')
+        self.assertEqual((partie.heros.torche.flamme, partie.journal[-1]), (0, 'Plus de torche.'))
 
     def test_potion(self):
         partie = Partie()
-        partie.boire()
-        self.assertEqual((partie.heros.vie, partie.heros.potions), (40, 0))
-        partie.boire()
+        partie.utiliser('r')
+        self.assertEqual((partie.heros.vie, partie.heros.objets['potion']), (40, 0))
+        partie.utiliser('r')
         self.assertEqual(partie.journal[-1], 'Plus de potion.')
 
     def test_coffre(self):
@@ -157,10 +190,10 @@ class TestMonde(unittest.TestCase):
         touches = chemin(partie, (x, y))
         for touche in touches:
             partie.deplacer(*PAS[touche])
-        self.assertEqual(partie.heros.torches, 3)
-        self.assertNotEqual((partie.x, partie.y), (x, y))
+        self.assertEqual(partie.heros.objets['torche'], 3)
+        self.assertNotEqual((partie.heros.x, partie.heros.y), (x, y))
         self.assertTrue(partie.deplacer(*PAS[touches[-1]]))
-        self.assertEqual((partie.x, partie.y), (x, y))
+        self.assertEqual((partie.heros.x, partie.heros.y), (x, y))
 
     def test_image_plus_sombre_quand_la_torche_baisse(self):
         for zone in MONDE.values():
@@ -183,6 +216,7 @@ class TestJeu(unittest.TestCase):
             False, self.touches.pop(0) if self.touches else None))
         self.scene = jeu.Donjon()
         self.partie = self.scene.partie
+        self.carte = self.scene.ecrans[0]
         self.remplacer(SceneManager, '_scene', self.scene)
         self.scene.render()
         self.finir()
@@ -194,8 +228,12 @@ class TestJeu(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    @property
+    def presentation(self):
+        return isinstance(self.scene.ecran, EcranArrivee)
+
     def finir(self):
-        while self.scene._rangees_en_attente:
+        while self.presentation and self.scene.ecran.rangees:
             self.scene.update()
 
     def touche(self, touche, finir=True, passer=True):
@@ -209,7 +247,7 @@ class TestJeu(unittest.TestCase):
             self.scene.render()
         if finir:
             self.finir()
-        if passer and self.scene.presentation:
+        if passer and self.presentation:
             self.touche(Key.ENTER)
         return self.minitel.octets - avant
 
@@ -225,11 +263,11 @@ class TestJeu(unittest.TestCase):
                 aller(self.partie, passage, self.touche)
             couts = []
             for _ in range(300):
-                vue = self.scene.vue_x, self.scene.vue_y
+                vue = self.carte.vue_x, self.carte.vue_y
                 messages, lieu = len(self.partie.journal), self.partie.lieu
                 zone, lumiere = self.partie.zone, self.partie.lumiere
                 octets = self.touche(alea.choice('zqsd'))
-                if (vue == (self.scene.vue_x, self.scene.vue_y)
+                if (vue == (self.carte.vue_x, self.carte.vue_y)
                         and (messages, lieu) == (len(self.partie.journal), self.partie.lieu)
                         and (zone, lumiere) == (self.partie.zone, self.partie.lumiere)):
                     couts.append(octets)
@@ -245,10 +283,10 @@ class TestJeu(unittest.TestCase):
         self.touche('q')     # s'écarte de l'escalier
         self.touche('q')
         for part, touche in ((0.6, 'q'), (0.25, 'd'), (0, 'q')):
-            self.partie.torche = int(TORCHE_NEUVE * part) + 1
-            flamme = self.partie.flamme
+            self.partie.heros.torche.reste = int(TORCHE_NEUVE * part) + 1
+            flamme = self.partie.heros.torche.flamme
             octets = self.touche(touche)
-            self.assertEqual(self.partie.flamme, flamme - 1)
+            self.assertEqual(self.partie.heros.torche.flamme, flamme - 1)
             self.assertLess(octets, 240)     # la carte et la flamme seulement
         self.assertIn('Le noir', self.minitel.terminal.texte()[18])
 
@@ -258,7 +296,7 @@ class TestJeu(unittest.TestCase):
         self.touche(Key.GUIDE)
         self.assertIn('marcher', self.minitel.terminal.texte()[2])
         for y, rangee in enumerate(self.minitel.terminal.ecran):
-            if y not in jeu.RANGEES_SCENE:
+            if y not in RANGEES_SCENE:
                 self.assertEqual(rangee, cases[y])
         self.assertLess(self.touche(Key.RETOUR), LIMITE_LIEU)
         self.assertEqual(self.ecran(), avant)
@@ -275,22 +313,22 @@ class TestJeu(unittest.TestCase):
         touches = chemin(self.partie, (but[0], but[1] - 1))
         for touche in touches[:-1]:
             self.touche(touche)
-        position = self.partie.x, self.partie.y
+        position = self.partie.heros.x, self.partie.heros.y
         # Les touches déjà frappées ne ferment pas l'image ; la suivante ne
         # fait que la fermer
         self.touches.append(touches[-1])
         self.touche('z', passer=False)
-        self.assertTrue(self.scene.presentation)
+        self.assertTrue(self.presentation)
         self.assertEqual(self.partie.lieu.image, 'eglise')
         self.assertNotIn('@', ''.join(self.minitel.terminal.texte()[2:16]))
         self.touche('z', passer=False)
-        self.assertFalse(self.scene.presentation)
-        self.assertEqual((self.partie.x, self.partie.y), (position[0], position[1] - 1))
+        self.assertFalse(self.presentation)
+        self.assertEqual((self.partie.heros.x, self.partie.heros.y), (position[0], position[1] - 1))
         self.touche('s')
         self.touche('s')
         self.touche('z')
         self.touche('z', passer=False)
-        self.assertFalse(self.scene.presentation)
+        self.assertFalse(self.presentation)
 
     def test_messages_entre_le_monde_et_le_heros(self):
         self.touche('a')
@@ -304,7 +342,7 @@ class TestJeu(unittest.TestCase):
         for tour in range(12):
             # Un passage au hasard, puis une errance, en coupant les images
             sorties = [s for z, s in PASSAGES if z == self.partie.zone.nom
-                       and self.partie.zone.case(self.partie.x, self.partie.y) != s
+                       and self.partie.zone.case(self.partie.heros.x, self.partie.heros.y) != s
                        and chemin(self.partie, self.partie.zone.trouver(s)[0])]
             if sorties:
                 aller(self.partie, alea.choice(sorties), lambda t: self.touche(t, False))
@@ -313,12 +351,12 @@ class TestJeu(unittest.TestCase):
                                       [8] * 4 + [1] * 6 + [1, 4])[0]
                 self.touche(touche, finir=False, passer=alea.random() < 0.5)
                 zones.add(self.partie.zone.nom)
-                if not self.scene.presentation and not self.scene.aide:
-                    self.assertTrue(0 <= self.partie.x - self.scene.vue_x < jeu.VUE_L)
-                    self.assertTrue(0 <= self.partie.y - self.scene.vue_y < jeu.VUE_H)
+                if isinstance(self.scene.ecran, EcranCarte):
+                    self.assertTrue(0 <= self.partie.heros.x - self.carte.vue_x < VUE_L)
+                    self.assertTrue(0 <= self.partie.heros.y - self.carte.vue_y < VUE_H)
                 for _ in range(alea.randrange(6)):
                     self.scene.update()
-            self.scene.presentation = self.scene.aide = False
+            del self.scene.ecrans[1:]
             self.finir()
             self.scene.render()
             obtenu = self.ecran()

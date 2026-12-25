@@ -4,7 +4,7 @@ from pathlib import Path
 from minitel.tui.core import Color, GraphicState, Mixel
 from minitel.tui.mosaique import caractere
 
-DESSINS = Path(__file__).parent / 'dessins'
+DESSINS = Path(__file__).parent.parent / 'contenu' / 'dessins'
 
 
 def lire(nom):
@@ -13,6 +13,11 @@ def lire(nom):
 
 def image(nom):
     return [[int(c) for c in ligne] for ligne in lire(nom)]
+
+
+def mosaique(x, y, motif, couleur, fond=Color.BLACK):
+    return Mixel(x, y, caractere(motif),
+                 GraphicState(fg=couleur, bg=fond, semigraphic=True))
 
 
 def eclairer(points, niveau, sources=()):

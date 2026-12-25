@@ -19,7 +19,7 @@ from minitel.tui.scene.base import SceneBase
 from minitel.tui.scene.manager import SceneManager
 from minitel.tui.window.ops import draw_text
 
-from .dessin import filet, image, jauge, lire, page
+from .ecrans.dessin import filet, image, jauge, lire, page
 
 FICHIER = Path('essais_latence.csv')
 NOTES = {'1': 'fluide', '2': 'acceptable', '3': 'énervant'}
