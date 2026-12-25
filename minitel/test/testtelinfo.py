@@ -75,7 +75,7 @@ class TestRendu(unittest.TestCase):
 
     def test_sequences_ansi_filtrees(self):
         self.rendu.render_lines(['\x1b[31mrouge\x1b[0m\té'])
-        self.assertEqual(self.minitel.terminal.texte()[1].rstrip(), 'rouge?')
+        self.assertEqual(self.minitel.terminal.texte()[1].rstrip(), 'rougee')
 
 
 if __name__ == '__main__':

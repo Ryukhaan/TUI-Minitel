@@ -1,4 +1,5 @@
 from minitel.tui.core.mixel import Mixel
+from minitel.tui.text import displayable
 from minitel.tui.window.base import Window
 from minitel.tui.window.ops import draw_text
 
@@ -15,6 +16,15 @@ class TextTicker(Window):
         self.timestep = 0
         self.delta = 0
         self._pause = True
+
+    @property
+    def label(self) -> str:
+        return self._label
+
+    @label.setter
+    def label(self, text: str):
+        # Converti ici pour que le défilement compte bien des cases
+        self._label = displayable(text)
 
     def update(self):
         # Choix du tempo selon l'état

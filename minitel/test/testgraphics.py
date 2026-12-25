@@ -3,6 +3,7 @@
 """Tests du rendu Vidéotex : python -m unittest minitel.test.testgraphics"""
 
 import random
+import unicodedata
 import unittest
 
 from minitel.simulateur import MinitelVirtuel
@@ -11,6 +12,7 @@ from minitel.tui.buffer import MinitelBuffer
 from minitel.tui.core import Color, GraphicState, Mixel
 from minitel.tui.encoder import MinitelEncoder
 from minitel.tui.graphics import Graphics
+from minitel.tui.text import ascii_only, displayable
 from minitel.tui.window.ops import draw_line, draw_text
 
 
@@ -74,6 +76,22 @@ class TestRendu(unittest.TestCase):
 
     def test_repetition(self):
         self.assertLessEqual(self.afficher(draw_line(1, 5, 40)), 7)
+
+    def test_accents(self):
+        for forme in ('NFC', 'NFD'):   # NFD : noms de fichiers sous macOS
+            self.afficher(draw_text(1, 1, unicodedata.normalize(forme, 'été ça.')))
+            rangee = self.minitel.terminal.ecran[1]
+            self.assertEqual([c.jeu for c in rangee[:7]],
+                             ['G2', 'G0', 'G2', 'G0', 'G2', 'G0', 'G0'])
+            self.assertEqual(self.minitel.terminal.texte()[1].rstrip(), 'ete ca.')
+
+    def test_accents_consecutifs(self):
+        self.afficher(draw_text(1, 1, 'éééééa'))
+        self.assertEqual(self.minitel.terminal.texte()[1].rstrip(), 'eeeeea')
+
+    def test_caracteres_absents_du_minitel(self):
+        self.assertEqual(displayable('École l’été… 日\n'), "Ecole l'été. ??")
+        self.assertEqual(ascii_only('E\u0301té'), 'Ete')
 
     def test_titre_defilant(self):
         titre = '/home/pi/Documents/projets/minitel/images/noel'

@@ -4,6 +4,7 @@ from minitel.tui.core.config import SCREEN_HEIGHT, SCREEN_WIDTH
 from minitel.tui.core import GraphicState, Mixel, Rectangle, Color
 # from minitel.tui.graphics import Graphics
 from minitel.tui.keyboard import Key
+from minitel.tui.text import displayable
 from minitel.tui.window.base import Window
 # from minitel.tui.window.line import HorizontalLine
 from minitel.tui.window.ops import draw_text
@@ -225,7 +226,7 @@ class MenuDesktopWindow(Window):
         ext_mixels = draw_text(SCREEN_WIDTH-4, self.rect.y + row, "|")
         if item == PREV_PAGE_LABEL or item == NEXT_PAGE_LABEL:
             return ext_mixels
-        extension = str(item.suffix)[1:]
+        extension = displayable(item.suffix[1:])
         if extension:
             ext_mixels += draw_text(SCREEN_WIDTH-len(extension)+1, self.rect.y + row, extension)
         else:
@@ -241,7 +242,7 @@ class MenuDesktopWindow(Window):
         elif item == NEXT_PAGE_LABEL:
             text = NEXT_PAGE_LABEL
         else:
-            text = item.stem
+            text = displayable(item.stem)
             if len(text) > 20:
                 text = text[:20]
         file_mixels = draw_text(self.rect.x + len(type_m), 

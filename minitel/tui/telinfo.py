@@ -14,6 +14,7 @@ donc une copie de ce qui est affiché et n'envoie que les caractères modifiés.
 import re
 
 from minitel.constantes import ESC, FF, SI
+from minitel.tui.text import ascii_only
 
 COLS = 80
 ROWS = 24   # la ligne 25 est la ligne de statut, non utilisée
@@ -74,12 +75,10 @@ class TeleinformatiqueRenderer:
 
     @staticmethod
     def _nettoyer(text: str) -> str:
-        """Filtre les séquences ANSI et les caractères non affichables."""
+        """Filtre les séquences ANSI et de contrôle, retire les accents."""
         clean = _ANSI_ESCAPE.sub('', text)
-        return ''.join(
-            chr(b) for b in clean.encode('ascii', errors='replace')
-            if 32 <= b <= 126
-        )
+        return ascii_only(''.join(
+            c for c in clean if c >= ' ' and c != '\x7f'))
 
     def write_at(self, col: int, row: int, text: str):
         """Affiche du texte ASCII, en n'envoyant que ce qui change."""

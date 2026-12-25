@@ -2,6 +2,8 @@ from dataclasses import replace
 
 from minitel.tui.core.constants import *
 from minitel.tui.core import GraphicState, Mixel
+from minitel.tui.text import displayable
+from minitel.Sequence import Sequence
 
 UNDERLINE_ON = [ESC, 0x5a]
 UNDERLINE_OFF = [ESC, 0x59]
@@ -64,8 +66,12 @@ class MinitelEncoder:
             if mixel.state != self.current_state:
                 bytes_arr.extend(self._encode_state_delta(self.current_state, mixel.state))
                 self.current_state = mixel.state
-            bytes_arr.append(ord(mixel.character))
             i += 1
+            if not mixel.character.isascii():
+                # Accent ou symbole : plusieurs octets, pas de répétition
+                bytes_arr.extend(Sequence(displayable(mixel.character)).valeurs)
+                continue
+            bytes_arr.append(ord(mixel.character))
 
             # Le code de répétition coûte 2 octets : utile à partir de 3
             repeat = 0

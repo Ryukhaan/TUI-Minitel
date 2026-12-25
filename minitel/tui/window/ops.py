@@ -1,9 +1,10 @@
 from minitel.tui.core import Mixel, Color, GraphicState
+from minitel.tui.text import displayable
 
 def draw_text(x: int, y:int, text: str, state: GraphicState = None) -> list[Mixel]:
     """Créer l'ensemble des Mixel pour afficher un texte.
     """
-    return [Mixel(x+i, y, char, state=state) for i, char in enumerate(text)]
+    return [Mixel(x+i, y, char, state=state) for i, char in enumerate(displayable(text))]
 
 def draw_line(x:int, y:int , length: int , type: str = 'top', state: GraphicState = None):
     if type == 'top':
