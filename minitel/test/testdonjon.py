@@ -186,6 +186,8 @@ class TestJeu(unittest.TestCase):
         self.remplacer(SceneManager, '_scene', self.scene)
         self.scene.render()
         self.finir()
+        self.arrivee = self.minitel.terminal.texte()
+        self.touche(Key.ENTER)
 
     def remplacer(self, cible, nom, valeur):
         patch = mock.patch.object(cible, nom, valeur)
@@ -196,14 +198,19 @@ class TestJeu(unittest.TestCase):
         while self.scene._rangees_en_attente:
             self.scene.update()
 
-    def touche(self, touche, finir=True):
-        """Frappe une touche et retourne le nombre d'octets envoyés."""
+    def touche(self, touche, finir=True, passer=True):
+        """Frappe une touche et retourne le nombre d'octets envoyés.
+
+        :param passer: ferme l'image du lieu si elle apparaît
+        """
         avant = self.minitel.octets
         self.touches.append(touche)
         if self.scene.update():
             self.scene.render()
         if finir:
             self.finir()
+        if passer and self.scene.presentation:
+            self.touche(Key.ENTER)
         return self.minitel.octets - avant
 
     def ecran(self):
@@ -242,19 +249,48 @@ class TestJeu(unittest.TestCase):
             flamme = self.partie.flamme
             octets = self.touche(touche)
             self.assertEqual(self.partie.flamme, flamme - 1)
-            self.assertLess(octets, 1000)     # sans bloquer le joueur
+            self.assertLess(octets, 240)     # la carte et la flamme seulement
         self.assertIn('Le noir', self.minitel.terminal.texte()[18])
 
-    def test_l_aide_ne_remplace_que_l_image(self):
+    def test_l_aide_ne_remplace_que_la_carte(self):
         avant = self.ecran()
         cases = list(map(list, self.minitel.terminal.ecran))
         self.touche(Key.GUIDE)
         self.assertIn('marcher', self.minitel.terminal.texte()[2])
         for y, rangee in enumerate(self.minitel.terminal.ecran):
-            debut = 26 if y in jeu.RANGEES_IMAGE else 0
-            self.assertEqual(rangee[debut:], cases[y][debut:])
+            if y not in jeu.RANGEES_SCENE:
+                self.assertEqual(rangee, cases[y])
         self.assertLess(self.touche(Key.RETOUR), LIMITE_LIEU)
         self.assertEqual(self.ecran(), avant)
+
+    def test_image_a_l_arrivee_puis_carte_seule(self):
+        self.assertIn('VILLAGE DE SALM', self.arrivee[1])
+        self.assertIn('une touche', self.arrivee[1])
+        self.assertIn('0 or', self.minitel.terminal.texte()[1])
+        self.assertIn('@', ''.join(self.minitel.terminal.texte()[2:16]))
+
+        # L'église : à la première visite seulement
+        porte = self.partie.zone.trouver('+')
+        but = next(p for p in porte if self.partie.zone.case(p[0], p[1] - 1) == 'e')
+        touches = chemin(self.partie, (but[0], but[1] - 1))
+        for touche in touches[:-1]:
+            self.touche(touche)
+        position = self.partie.x, self.partie.y
+        # Les touches déjà frappées ne ferment pas l'image ; la suivante ne
+        # fait que la fermer
+        self.touches.append(touches[-1])
+        self.touche('z', passer=False)
+        self.assertTrue(self.scene.presentation)
+        self.assertEqual(self.partie.lieu.image, 'eglise')
+        self.assertNotIn('@', ''.join(self.minitel.terminal.texte()[2:16]))
+        self.touche('z', passer=False)
+        self.assertFalse(self.scene.presentation)
+        self.assertEqual((self.partie.x, self.partie.y), (position[0], position[1] - 1))
+        self.touche('s')
+        self.touche('s')
+        self.touche('z')
+        self.touche('z', passer=False)
+        self.assertFalse(self.scene.presentation)
 
     def test_messages_entre_le_monde_et_le_heros(self):
         self.touche('a')
@@ -275,13 +311,16 @@ class TestJeu(unittest.TestCase):
             for _ in range(60):
                 touche = alea.choices([*'zqsd', *'aerfwx', Key.GUIDE, Key.RETOUR],
                                       [8] * 4 + [1] * 6 + [1, 4])[0]
-                self.touche(touche, finir=False)
+                self.touche(touche, finir=False, passer=alea.random() < 0.5)
                 zones.add(self.partie.zone.nom)
-                self.assertTrue(0 <= self.partie.x - self.scene.vue_x < jeu.VUE_L)
-                self.assertTrue(0 <= self.partie.y - self.scene.vue_y < jeu.VUE_H)
+                if not self.scene.presentation and not self.scene.aide:
+                    self.assertTrue(0 <= self.partie.x - self.scene.vue_x < jeu.VUE_L)
+                    self.assertTrue(0 <= self.partie.y - self.scene.vue_y < jeu.VUE_H)
                 for _ in range(alea.randrange(6)):
                     self.scene.update()
-            self.touche(Key.RETOUR)
+            self.scene.presentation = self.scene.aide = False
+            self.finir()
+            self.scene.render()
             obtenu = self.ecran()
             self.touche(Key.REPETITION)
             self.assertEqual(obtenu, self.ecran(), tour)

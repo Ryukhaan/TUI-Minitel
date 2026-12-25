@@ -1,13 +1,14 @@
 """Donjon Vidéotex : écran de jeu.
 
      1      lieu et or
-     2-15   image du lieu (colonnes 1-26) et carte (28-40)
+     2-15   scène : la carte, l'aide, ou l'image du lieu où l'on arrive
     16      filet
-    17-18   journal, entre le monde et le héros pour qu'on le voie changer
+    17-18   journal, entre la carte et le héros pour qu'on le voie changer
     19-24   héros : portrait, vie, mana, raccourcis et torche
 
-Les rangées 16 à 24 sont communes à tous les modes, pour ne pas les renvoyer
-en passant de l'un à l'autre. L'aide ne remplace que l'image.
+L'image d'un lieu s'affiche en changeant de zone et à sa première visite. Une
+touche la remplace par la carte. Les rangées 16 à 24 sont communes à tous les
+modes, pour ne pas les renvoyer en passant de l'un à l'autre.
 """
 from minitel.tui.core import Color, GraphicState, Mixel
 from minitel.tui.graphics import Graphics
@@ -32,9 +33,9 @@ RACCOURCIS = {
     'x': ('vide', None, None),
 }
 
-RANGEES_IMAGE = range(2, 16)
-COLONNES_IMAGE = range(1, 27)
-VUE_L, VUE_H = 13, 14    # partie visible de la carte, en cases
+RANGEES_SCENE = range(2, 16)
+VUE_L, VUE_H = 40, 14    # partie visible de la carte, en cases
+COLONNE_IMAGE = 8        # l'image, large de 26 cases, est centrée
 MARGE = 2
 
 AIDE = (
@@ -75,8 +76,8 @@ class Donjon(SceneBase):
         self.torches = [image(f'torche{niveau}') for niveau in range(4)]
         self.vue_x = self.vue_y = -100    # sera recentrée
         self.aide = False
+        self.presentation = False         # l'image du lieu est affichée
         self._zone_affichee = None
-        self._image_affichee = None
         self._rangees_en_attente = []     # rangées de l'image encore à envoyer
 
     def on_enter(self):
@@ -95,8 +96,7 @@ class Donjon(SceneBase):
     def update(self):
         _, touche = KeyboardController.poll()
         if touche is None:
-            # L'image arrive rangée par rangée quand le joueur ne fait rien :
-            # il n'est jamais bloqué, et un lieu traversé vite est abandonné
+            # L'image arrive rangée par rangée : une touche l'interrompt
             if self._rangees_en_attente:
                 Graphics.update(self._rangees_en_attente.pop(0))
             return False
@@ -112,7 +112,12 @@ class Donjon(SceneBase):
         if touche == Key.REPETITION:
             Graphics.clear()
             Graphics.clear_buffer()
-            self._image_affichee = None
+            if self.presentation:
+                self._preparer_image()
+            return True
+        if self.presentation:
+            self.presentation = False
+            self._rangees_en_attente = []
             return True
         if self.aide:
             if touche in (Key.RETOUR, Key.GUIDE, Key.ENTER):
@@ -134,36 +139,37 @@ class Donjon(SceneBase):
     def render(self):
         if SceneManager._scene != self:
             return
-        # Le plus attendu d'abord : la carte, puis les messages
-        Graphics.update(self._carte())
-        Graphics.update(self._journal())
-        Graphics.update(self._titre() + self._cadre() + self._heros())
-        if self.aide:
-            self._image_affichee = None
-            self._rangees_en_attente = []
-            Graphics.update(self._texte_aide())
-        else:
+        if self.partie.a_presenter:
+            self.partie.a_presenter = False
+            self.presentation = True
             self._preparer_image()
+            # Une touche frappée en marchant ne doit pas passer l'image
+            while KeyboardController.poll()[1] is not None:
+                pass
+        if self.aide:
+            Graphics.update(self._texte_aide())
+        elif not self.presentation:
+            Graphics.update(self._carte())
+        # Les messages d'abord : c'est ce que le joueur attend
+        Graphics.update(self._journal())
+        Graphics.update(self._titre() + self._filet() + self._heros())
 
     def _preparer_image(self):
-        lieu, lumiere = self.partie.lieu, self.partie.lumiere
-        if self._image_affichee == (lieu, lumiere):
-            return
-        self._image_affichee = lieu, lumiere
-        cases = dessiner(eclairer(image(lieu.image), lumiere, lieu.sources), 1, 2)
-        largeur = len(COLONNES_IMAGE)
-        self._rangees_en_attente = [cases[i:i + largeur]
-                                    for i in range(0, len(cases), largeur)]
+        partie = self.partie
+        points = eclairer(image(partie.lieu.image), partie.lumiere, partie.lieu.sources)
+        cases = page(*dessiner(points, COLONNE_IMAGE, RANGEES_SCENE[0]))
+        self._rangees_en_attente = [[cases[x, y] for x in range(1, 41)]
+                                    for y in RANGEES_SCENE]
 
     def _titre(self):
-        fortune = f'{self.partie.heros.or_} or '
-        return draw_text(1, 1, f' {self.partie.lieu.nom}'.ljust(40 - len(fortune)) + fortune,
+        droite = ('une touche >' if self.presentation
+                  else f'{self.partie.heros.or_} or') + ' '
+        return draw_text(1, 1, f' {self.partie.lieu.nom}'.ljust(40 - len(droite)) + droite,
                          GraphicState(invert=True))
 
     @staticmethod
-    def _cadre():
-        return ([_mosaique(27, y, 0b010101, Color.GRAY_2) for y in RANGEES_IMAGE]
-                + [_mosaique(x, 16, 0b001100, Color.GRAY_2) for x in range(1, 41)])
+    def _filet():
+        return [_mosaique(x, 16, 0b001100, Color.GRAY_2) for x in range(1, 41)]
 
     def _carte(self):
         partie, zone = self.partie, self.partie.zone
@@ -172,7 +178,7 @@ class Donjon(SceneBase):
             self.vue_x = self.vue_y = -100
         self.vue_x = _cadrer(self.vue_x, partie.x, VUE_L, zone.largeur)
         self.vue_y = _cadrer(self.vue_y, partie.y, VUE_H, zone.hauteur)
-        return [self._case(28 + i, 2 + j, self.vue_x + i, self.vue_y + j)
+        return [self._case(1 + i, RANGEES_SCENE[0] + j, self.vue_x + i, self.vue_y + j)
                 for j in range(VUE_H) for i in range(VUE_L)]
 
     def _case(self, colonne, rangee, x, y) -> Mixel:
@@ -192,8 +198,7 @@ class Donjon(SceneBase):
             return _mosaique(colonne, rangee, 0, Color.WHITE,
                              Color.GRAY_4 if clair else Color.GRAY_1)
         if case in SOLS:
-            return (_mosaique(colonne, rangee, 0b001000, Color.GRAY_3) if clair
-                    else Mixel(colonne, rangee))
+            return Mixel(colonne, rangee)
         if case == 'C':
             return _mosaique(colonne, rangee, 0b111100,
                              Color.GRAY_6 if clair else Color.GRAY_2)
@@ -238,5 +243,4 @@ class Donjon(SceneBase):
         for y, motif, nom in LEGENDE:
             mixels += [_mosaique(2, y, motif, Color.WHITE)] + draw_text(4, y, nom)
         mixels += draw_text(2, 13, '> vers une autre zone')
-        return [m for (x, y), m in page(*mixels).items()
-                if x in COLONNES_IMAGE and y in RANGEES_IMAGE]
+        return [m for (_, y), m in page(*mixels).items() if y in RANGEES_SCENE]

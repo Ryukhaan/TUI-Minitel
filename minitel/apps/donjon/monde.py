@@ -24,6 +24,7 @@ class Lieu:
     image: str          # fichier de dessins/, 52 x 42 points
     arrivee: str        # message de la première visite, 38 caractères au plus
     sources: tuple = () # parties de l'image qui éclairent par elles-mêmes
+    presente: bool = True   # montrer l'image en y entrant
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,8 @@ MONDE = {
         'g': Lieu('LE LAC NOIR', 'grotte', 'Une eau immobile sous la voûte.', ((20, 0, 33, 38),)),
     }, coffres=(('or', 45), ('torches', 1))),
     'catacombes': TypeZone({
-        '.': Lieu('GALERIE', 'couloir', "Un courant d'air vient du fond."),
+        '.': Lieu('GALERIE', 'couloir', "Un courant d'air vient du fond.",
+                  presente=False),
         'c': Lieu('CRYPTE DES GISANTS', 'crypte', 'Les gisants semblent dormir.', CIERGES),
         't': Lieu('TEMPLE OUBLIE', 'temple', "L'idole vous suit du regard.",
                   ((0, 20, 5, 28), (47, 20, 51, 28))),
@@ -130,6 +132,7 @@ class Partie:
         self.heros = Heros()
         self.torche = TORCHE_NEUVE
         self.lieux_visites = {self.lieu}
+        self.a_presenter = True     # l'image du lieu est à montrer
         self.journal = ['La touche GUIDE affiche les commandes.', self.lieu.arrivee]
         self._eclairer()
 
@@ -199,6 +202,7 @@ class Partie:
                            'Vous distinguez à peine les murs.',
                            'La flamme baisse.')[self.flamme])
         if (self.zone.nom, case) in PASSAGES:
+            self.a_presenter = True
             nom, passage = PASSAGES[self.zone.nom, case]
             self.zone = self.zones[nom]
             (self.x, self.y), = self.zone.trouver(passage)
@@ -209,6 +213,7 @@ class Partie:
         self.lieu = self.zone.type.lieux.get(case, self.lieu)
         if self.lieu not in self.lieux_visites:
             self.lieux_visites.add(self.lieu)
+            self.a_presenter |= self.lieu.presente
             self.dire(self.lieu.arrivee)
         self._eclairer()
         return True
