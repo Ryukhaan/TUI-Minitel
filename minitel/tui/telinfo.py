@@ -6,14 +6,21 @@ Utilisable par toute app nécessitant 80 colonnes et le charset ASCII standard
 
 Positionnement curseur : VT52  →  ESC Y (row-1+0x20) (col-1+0x20)
 Coordonnées 1-indexées : col 1..COLS, row 1..ROWS.
+
+À 4800 bauds, un écran complet demande plus de 4 secondes. Le renderer garde
+donc une copie de ce qui est affiché et n'envoie que les caractères modifiés.
 """
 
 import re
 
-from minitel.constantes import ESC, FF, CAN, SI
+from minitel.constantes import ESC, FF, SI
 
 COLS = 80
 ROWS = 24   # la ligne 25 est la ligne de statut, non utilisée
+
+# Un déplacement du curseur coûte 4 octets : en dessous, il est plus court de
+# réécrire les caractères inchangés que de les sauter.
+_COUT_DEPLACEMENT = 4
 
 _ANSI_ESCAPE = re.compile(
     r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])'
@@ -27,6 +34,12 @@ class TeleinformatiqueRenderer:
 
     def __init__(self, minitel):
         self._minitel = minitel
+        self._oublier()
+
+    def _oublier(self):
+        """Considère l'écran comme vide et la position du curseur inconnue."""
+        self._affiche = [[' '] * COLS for _ in range(ROWS)]
+        self._curseur = None   # (col, row), ou None si inconnue
 
     # ------------------------------------------------------------------
     # Cycle de vie
@@ -52,34 +65,45 @@ class TeleinformatiqueRenderer:
     def clear(self):
         """Efface tout l'écran."""
         self._minitel.send([FF])
+        self._oublier()
 
-    def move_cursor(self, col: int, row: int):
+    def _placer_curseur(self, col: int, row: int):
         """Positionne le curseur (VT52 : ESC Y row+0x1F col+0x1F)."""
-        r = max(1, min(row, ROWS))
-        c = max(1, min(col, COLS))
-        self._minitel.send([ESC, 0x59, (r - 1) + 0x20, (c - 1) + 0x20])
+        if self._curseur != (col, row):
+            self._minitel.send([ESC, 0x59, (row - 1) + 0x20, (col - 1) + 0x20])
 
-    def clear_to_eol(self):
-        """Efface du curseur jusqu'à la fin de la ligne."""
-        self._minitel.send([CAN])
-
-    def write(self, text: str):
-        """Écrit du texte ASCII à la position courante.
-
-        Les séquences ANSI et les caractères non-ASCII sont filtrés.
-        """
+    @staticmethod
+    def _nettoyer(text: str) -> str:
+        """Filtre les séquences ANSI et les caractères non affichables."""
         clean = _ANSI_ESCAPE.sub('', text)
-        payload = [
-            b for b in clean.encode('ascii', errors='replace')
+        return ''.join(
+            chr(b) for b in clean.encode('ascii', errors='replace')
             if 32 <= b <= 126
-        ]
-        if payload:
-            self._minitel.send(payload)
+        )
 
     def write_at(self, col: int, row: int, text: str):
-        """Positionne puis écrit."""
-        self.move_cursor(col, row)
-        self.write(text)
+        """Affiche du texte ASCII, en n'envoyant que ce qui change."""
+        col = max(1, min(col, COLS))
+        row = max(1, min(row, ROWS))
+        ligne = self._affiche[row - 1]
+        nouveau = self._nettoyer(text)[:COLS - col + 1]
+
+        # Regroupe les colonnes modifiées en segments [début, fin[
+        segments = []
+        for x, char in enumerate(nouveau, start=col - 1):
+            if ligne[x] == char:
+                continue
+            if segments and x - segments[-1][1] <= _COUT_DEPLACEMENT:
+                segments[-1][1] = x + 1
+            else:
+                segments.append([x, x + 1])
+        ligne[col - 1:col - 1 + len(nouveau)] = nouveau
+
+        for debut, fin in segments:
+            self._placer_curseur(debut + 1, row)
+            self._minitel.send([ord(c) for c in ligne[debut:fin]])
+            # Après la dernière colonne, la position dépend du terminal
+            self._curseur = (fin + 1, row) if fin < COLS else None
 
     def separator(self, row: int):
         """Affiche une ligne de séparation horizontale."""
@@ -96,12 +120,16 @@ class TeleinformatiqueRenderer:
         pour effacer tout résidu sur l'écran.
         """
         for idx, line in enumerate(lines):
-            padded = line[:COLS].ljust(COLS)
+            padded = self._nettoyer(line).ljust(COLS)
             self.write_at(1, start_row + idx, padded)
 
     def render_input(self, row: int, prompt: str, text: str):
-        """Affiche la ligne de saisie avec un curseur '_'."""
-        max_text = COLS - len(prompt) - 1   # -1 pour le curseur
+        """Affiche la ligne de saisie avec un curseur '_'.
+
+        La dernière colonne reste vide : y écrire sur la dernière rangée
+        ferait défiler tout l'écran.
+        """
+        max_text = COLS - len(prompt) - 2   # -1 pour '_', -1 pour la colonne 80
         display = text[-max_text:] if len(text) > max_text else text
         line = (prompt + display + '_').ljust(COLS)
         self.write_at(1, row, line)
