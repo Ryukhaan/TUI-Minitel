@@ -5,6 +5,7 @@ from minitel.tui.graphics import Graphics
 
 class SceneManager:
     _scene = None
+    _root = None    # scène de départ, où l'on revient quand la pile est vide
     _stack = []
 
     def __init__(self):
@@ -13,11 +14,13 @@ class SceneManager:
     @classmethod
     def run(cls, scene):
         cls._scene = scene
+        cls._root = scene
         # Rendu initial
         cls._scene.render()
         while cls._scene:
             changed = cls._scene.update()
-            if changed:
+            # update() a pu quitter la dernière scène
+            if changed and cls._scene:
                 cls._scene.render()
                 Graphics.flush()
             time.sleep(0.01)
@@ -53,14 +56,18 @@ class SceneManager:
 
     @classmethod
     def return_to_caller(cls):
-        """Return to the previous scene by popping the stack."""
+        """Return to the previous scene by popping the stack.
+
+        If the stack is empty (scene opened with switch_to), return to the
+        root scene. Leaving the root scene itself ends the main loop.
+        """
         try:
             cls._scene.on_exit()
         except AttributeError as ex:
             raise ex
         
-        if cls._stack:
-            cls._scene = cls._stack.pop()
+        if cls._stack or cls._scene is not cls._root:
+            cls._scene = cls._stack.pop() if cls._stack else cls._root
             Graphics.flush()
             Graphics.clear()
             Graphics.clear_buffer()
