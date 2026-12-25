@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from minitel.tui.core.constants import *
 from minitel.tui.core import GraphicState, Mixel
 
@@ -9,6 +11,8 @@ INVERT_ON = [ESC, 0x5d]
 INVERT_OFF = [ESC, 0x5c]
 MASK_ON = [ESC, 0x58]
 MASK_OFF = [ESC, 0x5f]
+
+MAX_REPEAT = 63
 
 
 class MinitelEncoder:
@@ -53,12 +57,25 @@ class MinitelEncoder:
         # bytes_arr.extend(self._encode_state(current))
 
         # current = first.state
-        for mixel in run:
+        i = 0
+        while i < len(run):
+            mixel = run[i]
             # reset de l’effet si nécessaire avant d’écrire
             if mixel.state != self.current_state:
                 bytes_arr.extend(self._encode_state_delta(self.current_state, mixel.state))
                 self.current_state = mixel.state
-            bytes_arr.extend([ord(mixel.character)])
+            bytes_arr.append(ord(mixel.character))
+            i += 1
+
+            # Le code de répétition coûte 2 octets : utile à partir de 3
+            repeat = 0
+            while (i + repeat < len(run) and repeat < MAX_REPEAT
+                   and run[i + repeat].character == mixel.character
+                   and run[i + repeat].state == mixel.state):
+                repeat += 1
+            if repeat > 2:
+                bytes_arr.extend([REP, 0x40 + repeat])
+                i += repeat
 
         # --- Reset effect et couleur à la fin de la run ---
         self.current_state = GraphicState()
@@ -119,6 +136,12 @@ class MinitelEncoder:
     def _encode_state_delta(self, current, target):
         seq = []
 
+        # En premier : changer de jeu de caractères annule l'inversion et le
+        # soulignement
+        if current.semigraphic != target.semigraphic:
+            seq += ([SO] if target.semigraphic else [SI])
+            current = replace(current, invert=False, underline=False)
+
         if current.fg != target.fg:
             seq += target.fg.encode()
 
@@ -136,8 +159,5 @@ class MinitelEncoder:
 
         if current.mask != target.mask:
             seq += (MASK_ON if target.mask else MASK_OFF)
-
-        if current.semigraphic != target.semigraphic:
-            seq += ([SO] if target.semigraphic else [SI])
 
         return seq

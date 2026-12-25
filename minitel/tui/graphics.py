@@ -1,5 +1,5 @@
 # from .widget.widget import Widget
-from minitel.constantes import ESC, SI
+from minitel.constantes import CSI, ESC, SI, US
 from .buffer import MinitelBuffer
 from .encoder import MinitelEncoder
 from .core.config import SCREEN_WIDTH, SCREEN_HEIGHT
@@ -50,10 +50,18 @@ class Graphics:
         ]
 
         # 2. Calcul les changements
-        buffer = cls.buffer.apply(clipped)
+        shifted, changed = cls.buffer.apply(clipped)
 
-        # 3. Encodage
-        for payload in cls.encoder.encode(buffer):
+        # 3. Décalage des rangées qui défilent : positionne le curseur en
+        # début de rangée et y supprime un caractère
+        payload = []
+        for row in shifted:
+            payload.extend([US, 0x40 + row, 0x41, *CSI, 0x31, 0x50])
+
+        # 4. Encodage
+        for run in cls.encoder.encode(changed):
+            payload.extend(run)
+        if payload:
             cls.minitel.send(payload)
             cls.flush()
     

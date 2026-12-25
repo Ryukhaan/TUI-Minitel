@@ -18,6 +18,10 @@ from minitel.constantes import (CTRL_ENTREE, SS2, SEP, ESC, CSI, PRO1, PRO2, PRO
     SO, SI, B300, B1200, B4800, B9600, REP, COULEURS_MINITEL,
     CAPACITES_BASIQUES, CONSTRUCTEURS, ENVOI)
 
+# Nombre maximal d’octets confiés d’un coup au port série. Avec 1, on attend
+# la fin de l’émission après chaque octet, ce qui ralentit l’affichage.
+TAILLE_BLOC = 32
+
 def normaliser_couleur(couleur):
     """Retourne le numéro de couleur du Minitel.
 
@@ -211,18 +215,26 @@ class Minitel:
         while self._continuer or not self.sortie.empty():
             # Attend un caractère pendant 1 seconde
             try:
-                sortie_unicode = self.sortie.get(block = True, timeout = 1)
-                self._minitel.write(sortie_unicode.encode())
-
-                # Attend que le caractère envoyé au minitel ait bien été envoyé
-                # car la sortie est bufferisée
-                self._minitel.flush()
-
-                # Permet à la méthode join de la file de fonctionner
-                self.sortie.task_done()
-
+                bloc = [self.sortie.get(block = True, timeout = 1)]
             except Empty:
                 continue
+
+            # Prend aussi ce qui est déjà en attente
+            try:
+                while len(bloc) < TAILLE_BLOC:
+                    bloc.append(self.sortie.get_nowait())
+            except Empty:
+                pass
+
+            self._minitel.write(''.join(bloc).encode())
+
+            # Attend que le bloc ait bien été envoyé au Minitel car la sortie
+            # est bufferisée
+            self._minitel.flush()
+
+            # Permet à la méthode join de la file de fonctionner
+            for _ in bloc:
+                self.sortie.task_done()
 
     def send(self, content: str | Sequence) -> None:
         """Envoi de séquence de caractères 
