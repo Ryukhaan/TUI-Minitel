@@ -81,6 +81,13 @@ class TestRendu(unittest.TestCase):
         self.assertEqual([c.clignote for c in rangee[:4]],
                          [True, True, False, False])
 
+    def test_texte_apres_un_dessin_a_fond_gris(self):
+        mur = GraphicState(bg=Color.GRAY_4, semigraphic=True)
+        self.afficher(draw_text(1, 1, '  ', mur) + draw_text(3, 1, '@')
+                      + draw_text(4, 1, ' ', mur))
+        self.assertEqual([c.fond for c in self.minitel.terminal.ecran[1][:4]],
+                         [2, 2, 0, 2])
+
     def test_repetition(self):
         self.assertLessEqual(self.afficher(draw_line(1, 5, 40)), 7)
 
@@ -117,6 +124,7 @@ class TestRendu(unittest.TestCase):
                 mosaique = alea.random() < 0.2
                 etat = GraphicState(
                     fg=alea.choice([Color.WHITE, Color.GRAY_4]),
+                    bg=alea.choice([Color.BLACK, Color.GRAY_2]) if mosaique else Color.BLACK,
                     invert=not mosaique and alea.random() < 0.3,
                     blink=alea.random() < 0.2,
                     semigraphic=mosaique)

@@ -15,6 +15,32 @@ def image(nom):
     return [[int(c) for c in ligne] for ligne in lire(nom)]
 
 
+def eclairer(points, niveau, sources=()):
+    """Image d'un lieu selon la torche : 3 pour vive, 0 pour éteinte.
+
+    La lumière vient du bas, au centre, et faiblit avec la distance. Les
+    `sources` (x0, y0, x1, y1) éclairent par elles-mêmes et restent visibles.
+    """
+    if niveau == 3:
+        return points
+    portee = (0, 20, 34)[niveau]
+    resultat = []
+    for y, rangee in enumerate(points):
+        ligne = []
+        for x, gris in enumerate(rangee):
+            # Un point est 1,25 fois plus large que haut
+            distance = (((x - 26) * 1.25) ** 2 + (y - 40) ** 2) ** 0.5
+            if any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in sources):
+                perte = (3, 2, 1)[niveau]
+            elif niveau:
+                perte = max(0, round((distance / portee - 0.45) * 5))
+            else:
+                perte = 4 + round(distance / 20)
+            ligne.append(max(0, gris - perte))
+        resultat.append(ligne)
+    return resultat
+
+
 def jauge(x, y, longueur, valeur, maximum, couleur=Color.WHITE):
     """Barre de `longueur` cases, précise à la demi-case."""
     demis = round(valeur / maximum * longueur * 2)

@@ -63,6 +63,14 @@ class MinitelEncoder:
         while i < len(run):
             mixel = run[i]
             # reset de l’effet si nécessaire avant d’écrire
+            if (self.current_state.semigraphic and not mixel.state.semigraphic
+                    and self.current_state.bg != mixel.state.bg):
+                # En mode texte, un changement de fond attend le prochain
+                # espace : le caractère garderait le fond du dessin qui le
+                # précède. Se repositionner remet les attributs à zéro, sans
+                # coûter plus d'octets.
+                bytes_arr.extend(self._encode_position(mixel.x, mixel.y))
+                self.current_state = GraphicState()
             if mixel.state != self.current_state:
                 bytes_arr.extend(self._encode_state_delta(self.current_state, mixel.state))
                 self.current_state = mixel.state
