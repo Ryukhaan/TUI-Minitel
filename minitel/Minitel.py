@@ -100,7 +100,7 @@ class Minitel:
         minitel.close()
 
     """
-    def __init__(self, peripherique = '/dev/ttyUSB0'):
+    def __init__(self, peripherique = '/dev/ttyUSB0', serie = None):
         """Constructeur de Minitel
 
         La connexion série est établie selon le standard de base du Minitel.
@@ -116,7 +116,12 @@ class Minitel:
             périphérique est /dev/ttyUSB0
         :type peripherique:
             String
-    
+
+        :param serie:
+            Un port série déjà ouvert à utiliser à la place du périphérique,
+            par exemple un SerieSimulee pour les tests sans Minitel.
+        :type serie:
+            un objet ayant la même interface que serial.Serial
         """
         assert isinstance(peripherique, str)
 
@@ -133,7 +138,7 @@ class Minitel:
         self.sortie = Queue()
 
         # Initialise la connexion avec le Minitel
-        self._minitel = Serial(
+        self._minitel = serie if serie is not None else Serial(
             peripherique,
             baudrate = 1200, # vitesse à 1200 bps, le standard Minitel
             bytesize = 7,    # taille de caractère à 7 bits
