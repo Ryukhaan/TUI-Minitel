@@ -2,12 +2,12 @@ from PIL import Image
 import glob
 import os
 
-from minitel.tui.core.image import ImageMinitelMixels, quantify_with_kmeans
+from minitel.tui.core.image import convertir_image
 from minitel.tui.core.mixel import Mixel
 from minitel.tui.keyboard import Key
 from minitel.tui.window.base import Window
 
-from .config import SUPPORTED_FORMAT
+from .config import MAX_CONVERSION_TIME, SUPPORTED_FORMAT
 
 class WindowImage(Window):
 
@@ -30,13 +30,8 @@ class WindowImage(Window):
         self.refresh()
 
     def refresh(self):
-        self.sequence = []
-        image = Image.open(self.image_files[self.index])
-        image = image.resize((self.rect.width, self.rect.height), Image.Resampling.LANCZOS)
-        image = image.convert("L")
-        image_q, _, _ = quantify_with_kmeans(image)
-        img_mixels = ImageMinitelMixels()
-        self.sequence = img_mixels.importer(image_q)
+        with Image.open(self.image_files[self.index]) as image:
+            self.sequence = convertir_image(image, duree_max=MAX_CONVERSION_TIME)
         self._has_new_seq = True
 
 

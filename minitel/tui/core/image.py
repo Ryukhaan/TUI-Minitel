@@ -1,329 +1,254 @@
-#!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""ImageMinitel est une classe permettant de convertir une image lisible par
-PIL en semi-graphiques pour le Minitel.
+"""Conversion d'une image PIL en mosaïque Vidéotex.
 
+L'écran compte 40 x 24 blocs de 2 x 3 pavés, et chaque bloc ne peut contenir
+que deux gris parmi huit, irrégulièrement répartis (rien entre 0 et 40 %).
+
+Pour chaque bloc, on essaie toutes les paires de gris et tous les motifs. On
+garde ce qui minimise l'écart avec l'original, les deux images étant vues
+floues, comme par l'œil à distance (« direct binary search »). Le mélange de
+pavés clairs et foncés qui en résulte simule les gris manquants. Le nombre
+d'octets à envoyer entre aussi dans le choix.
 """
+import time
 
-
-from PIL import Image
 import numpy as np
-from operator import itemgetter
+from PIL import Image, ImageOps
 
-from minitel.constantes import ESC, RS, SO, DC2, COULEURS_MINITEL
+from minitel.constantes import COULEURS_MINITEL, DC2, ESC, RS, SO
 
-from minitel.tui.core.mixel import Mixel
+COLONNES, RANGEES = 40, 24
+LARGEUR, HAUTEUR = 2 * COLONNES, 3 * RANGEES
 
-def initialize_centers(pixels, k=8):
-    """Initialisation des centres basée sur l'histogramme."""
-    hist, _ = np.histogram(pixels, bins=256, range=(0, 256))
-    total = hist.sum()
-    seuil = total // k
+# Gris affichés par le Minitel, du noir au blanc (0 à 1). Valeurs théoriques :
+# à ajuster si les tons paraissent faux sur un écran donné.
+NIVEAUX = (0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1)
+# Un pavé affiché est 1,25 fois plus large que haut
+RAPPORT_PAVE = 1.25
+# Importance donnée au nombre d'octets : 0 pour la meilleure qualité
+ECONOMIE = 0.0015
+FLOU_OEIL = 0.8
+ITERATIONS = 6
 
-    cum_sum = 0
-    centers = []
-    for val in range(256):
-        cum_sum += hist[val]
-        if cum_sum >= seuil:
-            centers.append(val)
-            cum_sum = 0
-            if len(centers) == k:
-                break
 
-    if len(centers) < k:
-        complement = np.linspace(0, 255, k, dtype=int)
-        centers = sorted(set(centers).union(complement))[:k]
+# ----------------------------------------------------------------------
+# Lumière et flou
+# ----------------------------------------------------------------------
 
-    return np.array(centers, dtype=np.float32)
+def _vers_lumiere(v):
+    """Valeur de pixel (0 à 1) -> intensité lumineuse."""
+    v = np.asarray(v, dtype=float)
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
 
-def kmeans_quantification(pixels, k=8, max_iter=100, eps=1e-4):
-    shape = pixels.shape
-    pixels = pixels.flatten().astype(np.float32)
-    centers = initialize_centers(pixels, k)
 
-    for _ in range(max_iter):
-        # Étape 1 : distances et assignation
-        distances = np.abs(pixels[:, None] - centers[None, :])  # shape: (n_pixels, k)
-        labels = np.argmin(distances, axis=1)
+def _vers_pixel(v):
+    return np.where(v <= 0.0031308, v * 12.92,
+                    1.055 * np.clip(v, 0, None) ** (1 / 2.4) - 0.055)
 
-        # Étape 2 : recalcul des centres
-        new_centers = np.array([pixels[labels == i].mean() if np.any(labels == i) else centers[i]
-                                for i in range(k)], dtype=np.float32)
 
-        # Convergence
-        if np.allclose(new_centers, centers, atol=eps):
+def _noyau(sigma):
+    d = np.arange(-3, 4)
+    noyau = np.outer(np.exp(-(d / sigma) ** 2 / 2),
+                     np.exp(-(d * RAPPORT_PAVE / sigma) ** 2 / 2))
+    return noyau / noyau.sum()
+
+
+def _filtrer(a, noyau, mode='edge'):
+    """Convolution par un noyau symétrique de taille impaire."""
+    r = noyau.shape[0] // 2
+    bord = np.pad(a, r, mode=mode)
+    h, l = a.shape
+    resultat = np.zeros_like(a)
+    for (i, j), poids in np.ndenumerate(noyau):
+        resultat += poids * bord[i:i + h, j:j + l]
+    return resultat
+
+
+# ----------------------------------------------------------------------
+# Blocs possibles
+# ----------------------------------------------------------------------
+
+def _lister_blocs():
+    """Tous les blocs possibles : (gris foncé, gris clair, motif).
+
+    Les bits du motif, du poids faible au poids fort, suivent l'ordre de
+    lecture des 6 pavés ; à 1, le pavé prend le gris clair.
+    """
+    n = len(NIVEAUX)
+    blocs = [(a, a, 0) for a in range(n)]
+    blocs += [(a, b, motif) for a in range(n) for b in range(a + 1, n)
+              for motif in range(1, 63)]
+    return blocs
+
+
+_BLOCS = _lister_blocs()
+_LUMIERES = _vers_lumiere(NIVEAUX)
+# Lumière des 6 pavés de chaque bloc possible
+_VALEURS = np.array([[_LUMIERES[b if motif >> bit & 1 else a] for bit in range(6)]
+                     for a, b, motif in _BLOCS])
+_PAIRES = sorted({(a, b) for a, b, _ in _BLOCS})
+_PAIRE_DU_BLOC = np.array([_PAIRES.index((a, b)) for a, b, _ in _BLOCS])
+# Octets de changement de couleur entre deux blocs voisins
+_TRANSITIONS = np.array([[2 * len(set(apres) - set(avant)) for apres in _PAIRES]
+                         for avant in _PAIRES], dtype=float)
+
+
+# ----------------------------------------------------------------------
+# Étapes de la conversion
+# ----------------------------------------------------------------------
+
+def _preparer(image: Image.Image) -> np.ndarray:
+    """Recadre en 4:3, réduit et renforce le contraste. Retourne la lumière."""
+    image = ImageOps.exif_transpose(image)
+    if 'A' in image.getbands() or 'transparency' in image.info:
+        image = image.convert('RGBA')
+        image = Image.alpha_composite(Image.new('RGBA', image.size, 'black'), image)
+    image = image.convert('L')
+
+    l, h = image.size
+    if l * 3 > h * 4:
+        l2 = max(1, h * 4 // 3)
+        x = (l - l2) // 2
+        image = image.crop((x, 0, x + l2, h))
+    else:
+        # Sur une photo en hauteur, le sujet est plutôt en haut
+        h2 = max(1, l * 3 // 4)
+        y = (h - h2) // 4
+        image = image.crop((0, y, l, y + h2))
+
+    lumiere = _vers_lumiere(np.asarray(image) / 255).astype(np.float32)
+    reduite = Image.fromarray(lumiere).resize(
+        (LARGEUR, HAUTEUR), Image.Resampling.LANCZOS)
+    pixels = _vers_pixel(np.asarray(reduite, dtype=float).clip(0, 1))
+
+    bas, haut = np.percentile(pixels, [1, 99])
+    if haut - bas > 0.05:   # sinon image presque unie : rien à étaler
+        pixels = ((pixels - bas) / (haut - bas)).clip(0, 1)
+    nettete = pixels - _filtrer(pixels, _noyau(1.5))
+    return _vers_lumiere((pixels + 0.5 * nettete).clip(0, 1))
+
+
+def _choisir_blocs(cible, economie, duree_max) -> np.ndarray:
+    """Indice dans _BLOCS du bloc retenu pour chaque case de l'écran."""
+    limite = None if duree_max is None else time.monotonic() + duree_max
+
+    # L'erreur perçue est ||flou * erreur||². La développer fait apparaître
+    # l'autocorrélation du flou, ce qui permet de chiffrer un changement de
+    # bloc sans refiltrer l'image.
+    flou = _noyau(FLOU_OEIL)
+    auto = np.zeros((13, 13))
+    for (i, j), poids in np.ndenumerate(flou):
+        auto[i:i + 7, j:j + 7] += poids * flou
+    paves = [(y, x) for y in range(3) for x in range(2)]
+    interne = np.array([[auto[6 + ya - yb, 6 + xa - xb] for yb, xb in paves]
+                        for ya, xa in paves])
+
+    # Départ : le bloc le plus proche, sans tenir compte des voisins
+    par_bloc = cible.reshape(RANGEES, 3, COLONNES, 2).transpose(0, 2, 1, 3)
+    par_bloc = par_bloc.reshape(RANGEES, COLONNES, 1, 6)
+    choix = ((_VALEURS - par_bloc) ** 2).sum(axis=3).argmin(axis=2)
+    rendu = _VALEURS[choix].reshape(RANGEES, COLONNES, 3, 2)
+    rendu = rendu.transpose(0, 2, 1, 3).reshape(HAUTEUR, LARGEUR)
+    erreur = _filtrer(np.pad(rendu - cible, 6), auto, mode='constant')
+
+    # L'œil est plus sensible aux écarts dans les zones sombres
+    poids = 1 / (_filtrer(cible, _noyau(2)) + 0.06) ** 1.3
+
+    for _ in range(ITERATIONS):
+        modifie = False
+        for r in range(RANGEES):
+            if limite is not None and time.monotonic() > limite:
+                return choix
+            for c in range(COLONNES):
+                y, x = r * 3 + 6, c * 2 + 6
+                actuel = choix[r, c]
+                ecarts = _VALEURS - _VALEURS[actuel]
+                cout = ((ecarts @ interne) * ecarts).sum(axis=1)
+                cout += 2 * ecarts @ erreur[y:y + 3, x:x + 2].ravel()
+                cout *= poids[r * 3 + 1, c * 2]
+                if economie:
+                    octets = np.zeros(len(_PAIRES))
+                    if c > 0:
+                        gauche = choix[r, c - 1]
+                        octets += _TRANSITIONS[_PAIRE_DU_BLOC[gauche]]
+                        cout[gauche] -= 0.9 * economie   # code de répétition
+                    if c < COLONNES - 1:
+                        droite = choix[r, c + 1]
+                        octets += _TRANSITIONS[:, _PAIRE_DU_BLOC[droite]]
+                        cout[droite] -= 0.9 * economie
+                    cout += economie * octets[_PAIRE_DU_BLOC]
+
+                meilleur = cout.argmin()
+                if cout[meilleur] < cout[actuel] - 1e-12:
+                    choix[r, c] = meilleur
+                    modifie = True
+                    for (dy, dx), ecart in zip(paves, ecarts[meilleur]):
+                        if ecart:
+                            erreur[y + dy - 6:y + dy + 7,
+                                   x + dx - 6:x + dx + 7] += ecart * auto
+        if not modifie:
             break
-        centers = new_centers
+    return choix
 
-    # Quantification
-    distances = np.abs(pixels[:, None] - centers[None, :])
-    labels = np.argmin(distances, axis=1)
-    quantized_levels = centers[labels]
 
-    return labels.reshape(shape), quantized_levels.reshape(shape), centers
+def _encoder(choix) -> list[int]:
+    """Séquence Vidéotex affichant les blocs, à partir du coin supérieur."""
+    sequence = [RS]
+    for rangee in choix:
+        # Rien n'est supposé sur les couleurs en début de rangée
+        sequence.append(SO)
+        fond = texte = precedent = None
+        repetitions = 0
 
-def quantify_with_kmeans(image_pil, k=8):
-    pixels = np.array(image_pil)
-    labels, levels, centers = kmeans_quantification(pixels, k=k)
+        def vider():
+            if repetitions == 1:
+                sequence.append(precedent)
+            elif repetitions:
+                sequence.extend([DC2, 0x40 + repetitions])
 
-    # Image PIL quantifiée en index de cluster
-    image_quantized = Image.fromarray(labels.astype(np.uint8), mode='L')
-
-    # Image PIL quantifiée en niveaux réels
-    image_gray = Image.fromarray(levels.astype(np.uint8), mode='L')
-
-    return image_quantized, image_gray, centers
-
-def _deux_couleurs(couleurs):
-    """Réduit une liste de couleurs à un couple de deux couleurs.
-
-    Les deux couleurs retenues sont les couleurs les plus souvent
-    présentes.
-
-    :param couleurs:
-        Les couleurs à réduire. Chaque couleur doit être un entier compris
-        entre 0 et 7 inclus.
-    :type couleurs:
-        Une liste d’entiers
-
-    :returns:
-        Un tuple de deux entiers représentant les couleurs sélectionnées.
-    """
-    assert isinstance(couleurs, list)
-
-    # Crée une liste contenant le nombre de fois où un niveau est
-    # enregistré
-    niveaux = [0, 0, 0, 0, 0, 0, 0, 0]
-
-    # Passe en revue tous les niveaux pour les comptabiliser
-    for couleur in couleurs:
-        niveaux[couleur] += 1
-
-    # Prépare la liste des niveaux afin de pouvoir la trier du plus
-    # utilisé au moins utilisé. Pour cela, on crée une liste de tuples
-    # (niveau, nombre d’apparitions)
-    # niveaux = [(index, valeur) for index, valeur in enumerate(niveaux)]
-
-    # Trie les niveaux par nombre d’apparition
-    niveaux = sorted(enumerate(niveaux), key = itemgetter(1), reverse = True)
-    # Retourne les deux niveaux les plus rencontrés
-    return (niveaux[0][0], niveaux[1][0])
-
-def _arp_ou_avp(couleur, arp, avp):
-    """Convertit une couleur en couleur d’arrière-plan ou d’avant-plan.
-
-    La conversion se fait en calculant la proximité de la couleur avec la
-    couleur d’arrière-plan (arp) et avec la couleur d’avant-plan (avp).
-
-    :param couleur:
-        La couleur à convertir (valeur de 0 à 7 inclus).
-    :type couleur:
-        un entier
-
-    :param arp:
-        La couleur d’arrière-plan (valeur de 0 à 7 inclus)
-    :type arp:
-        un entier
-
-    :param avp:
-        La couleur d’avant-plan (valeur de 0 à 7 inclus)
-    :type avp:
-        un entier
-
-    :returns:
-        0 si la couleur est plus proche de la couleur d’arrière-plan, 1 si
-        la couleur est plus proche de la couleur d’avant-plan.
-    """
-    assert isinstance(couleur, int)
-    assert isinstance(arp, int)
-    assert isinstance(avp, int)
-
-    if(abs(arp - couleur) < abs(avp - couleur)):
-        return 0
-
-    return 1
-
-def _minitel_arp(niveau):
-    """Convertit un niveau en une séquence de codes Minitel définissant la
-    couleur d’arrière-plan.
-
-    :param niveau:
-        Le niveau à convertir (valeur de 0 à 7 inclus).
-    :type niveau:
-        un entier
-
-    :returns:
-        Un objet de type Sequence contenant la séquence à envoyer au
-        Minitel pour avec une couleur d’arrière-plan correspondant au
-        niveau.
-    """
-    assert isinstance(niveau, int)
-
-    try:
-        return [ESC, 0x50 + COULEURS_MINITEL[niveau]]
-    except IndexError:
-        return [ESC, 0x50]
-
-def _minitel_avp(niveau):
-    """Convertit un niveau en une séquence de codes Minitel définissant la
-    couleur d’avant-plan.
-
-    :param niveau:
-        Le niveau à convertir (valeur de 0 à 7 inclus).
-    :type niveau:
-        un entier
-
-    :returns:
-        Un objet de type Sequence contenant la séquence à envoyer au
-        Minitel pour avec une couleur d’avant-plan correspondant au niveau.
-    """
-    assert isinstance(niveau, int)
-
-    try:
-        return [ESC, 0x40 + COULEURS_MINITEL[niveau]]
-    except IndexError:
-        return [ESC, 0x47]
-
-class ImageMinitelMixels:
-    """Convertit une image PIL en Mixels pour Minitel semi-graphique."""
-
-    def __init__(self, disjoint=False):
-        self.disjoint = disjoint
-        self.mixels: list[Mixel] = []
-        self.largeur = 0
-        self.hauteur = 0
-
-    def importer(self, image: Image.Image):
-        """Convertit l'image PIL en Mixels."""
-        assert image.size[0] <= 80
-        assert image.size[1] <= 72
-
-        # En mode semi-graphique, un caractère a 2 pixels de largeur
-        # et 3 pixels de hauteur
-        self.largeur = int(image.size[0] / 2)
-        self.hauteur = int(image.size[1] / 3)
-
-        # Initialise la liste des séquences
-        sequences = [[RS]]
-
-        for hauteur in range(0, self.hauteur):
-            # Variables pour l’optimisation du code généré
-            old_arp = -1
-            old_avp = -1
-            old_alpha = 0
-            compte = 0
-
-            sequence = []
-            # Passe en mode semi-graphique
-            sequence.append(SO)
-
-            if self.disjoint:
-                sequence.extend([ESC, 0x5A])
-
-            for largeur in range(0, self.largeur):
-                # Récupère 6 pixels
-                pixels = [
-                    image.getpixel((largeur * 2 + x, hauteur * 3 + y))
-                    for x, y in [(0, 0), (1, 0),
-                                  (0, 1), (1, 1),
-                                  (0, 2), (1, 2)]
-                ]
-
-                # if self.disjoint:
-                #     # Convertit chaque couleur de pixel en deux niveaux de gris
-                #     pixels = [_huit_niveaux(pixel) for pixel in pixels]
-
-                #     arp, avp = _deux_couleurs(pixels)
-
-                #     if arp != 0:
-                #         arp, avp = 0, arp
-
-                # else:
-                    # Convertit chaque couleur de pixel en huit niveau de gris
-                    # pixels = [_huit_niveaux(pixel) for pixel in pixels]
-
-                    # Recherche les deux couleurs les plus fréquentes
-                    # un caractère ne peut avoir que deux couleurs !
-                arp, avp = _deux_couleurs(pixels)
-
-                # Réduit à deux le nombre de couleurs dans un bloc de 6 pixels
-                # Cela peut faire apparaître des artefacts mais est inévitable
-                pixels = [_arp_ou_avp(pixel, arp, avp) for pixel in pixels]
-
-                # Convertit les 6 pixels en un caractère mosaïque du minitel
-                # Le caractère est codé sur 7 bits
-                bits = [
-                    '0',
-                    str(pixels[5]),
-                    '1',
-                    str(pixels[4]),
-                    str(pixels[3]),
-                    str(pixels[2]),
-                    str(pixels[1]),
-                    str(pixels[0])
-                ]
-
-                # Génère l’octet (7 bits) du caractère mosaïque
-                alpha = int(''.join(bits), 2)
-
-                # Si les couleurs du précédent caractères sont inversés,
-                # inverse le caractère mosaïque. Cela évite d’émettre
-                # à nouveau des codes couleurs. Cela fonctionne uniquement
-                # lorsque le mode disjoint n’est pas actif
-                if not self.disjoint and old_arp == avp and old_avp == arp:
-                    # Inverse chaque bit à l’exception du 6e et du 8e
-                    alpha = alpha ^ 0b01011111
-                    avp, arp = arp, avp
-                    
-                if old_arp == arp and old_avp == avp and alpha == old_alpha:
-                    # Les précédents pixels sont identiques, on le retient
-                    # pour utiliser un code de répétition plus tard
-                    compte += 1
+        for indice in rangee:
+            a, b, motif = _BLOCS[indice]
+            couleurs = []
+            if a == b:
+                if a == fond:
+                    motif = 0
+                elif a == texte:
+                    motif = 63
                 else:
-                    # Les pixels ont changé, mais il peut y avoir des pixels
-                    # qui n’ont pas encore été émis pour cause d’optimisation
-                    if compte > 0:
-                        if compte == 1:
-                            sequence.append(old_alpha)
-                        else:
-                            sequence.extend([DC2, 0x40 + compte])
+                    motif, fond = 0, a
+                    couleurs = [ESC, 0x50 + COULEURS_MINITEL[a]]
+            else:
+                # Inverser le motif échange fond et texte : on garde le sens
+                # qui change le moins de couleurs
+                if (b != fond) + (a != texte) < (a != fond) + (b != texte):
+                    a, b, motif = b, a, 63 - motif
+                if a != fond:
+                    fond = a
+                    couleurs += [ESC, 0x50 + COULEURS_MINITEL[a]]
+                if b != texte:
+                    texte = b
+                    couleurs += [ESC, 0x40 + COULEURS_MINITEL[b]]
 
-                        compte = 0
+            # Bits 0 à 4 et 6 pour les pavés, bit 5 toujours à 1
+            caractere = 0x20 | motif & 31 | (motif & 32) << 1
+            if caractere == precedent and not couleurs:
+                repetitions += 1
+            else:
+                vider()
+                repetitions = 0
+                sequence += couleurs + [caractere]
+                precedent = caractere
+        vider()
+    return sequence
 
-                    # Génère les codes Minitel
-                    if old_arp != arp:
-                        # L’arrière-plan a changé
-                        sequence.extend(_minitel_arp(arp))
-                        old_arp = arp
 
-                    if old_avp != avp:
-                        # L’avant-plan a changé
-                        sequence.extend(_minitel_avp(avp))
-                        old_avp = avp
+def convertir_image(image: Image.Image, economie: float = ECONOMIE,
+                    duree_max: float | None = None) -> list[int]:
+    """Convertit une image en séquence Vidéotex occupant tout l'écran.
 
-                    sequence.append(alpha)
-                    old_alpha = alpha
-                
-                # sequence.ajoute(alpha)
-                # old_alpha = alpha
-
-            if compte > 0:
-                if compte == 1:
-                    sequence.append(old_alpha)
-                else:
-                    sequence.extend([DC2, 0x40 + compte])
-
-                compte = 0
-
-            if self.disjoint:
-                sequence.extend([ESC, 0x59])
-
-            # Une ligne vient d’être terminée, on la stocke dans la liste des
-            # séquences
-            sequences.append(sequence)
-        # pos_sequences = []
-        # for seq in sequences:
-        #     pos_sequences.extend([LF, CR])
-        #     pos_sequences.extend(seq)
-        # print(sequences)
-        return sequences
+    :param economie: importance donnée au nombre d'octets ; 0 pour la
+        meilleure qualité.
+    :param duree_max: temps de recherche maximal en secondes. L'image obtenue
+        est toujours complète, simplement moins fine.
+    """
+    return _encoder(_choisir_blocs(_preparer(image), economie, duree_max))
