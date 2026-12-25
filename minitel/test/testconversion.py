@@ -60,6 +60,23 @@ class TestConversion(unittest.TestCase):
             image = Image.new(mode, taille)
             self.assertEqual(len(afficher(convertir_image(image)).texte()), 25)
 
+    def test_image_entiere_visible(self):
+        # Un cadre blanc au bord de l'image doit être visible sur ses 4 côtés
+        for taille in ((300, 600), (800, 300), (400, 300)):
+            image = Image.new('L', taille, 255)
+            bord = max(taille) // 15
+            image.paste(0, (bord, bord, taille[0] - bord, taille[1] - bord))
+            vu = lumiere(afficher(convertir_image(image))) > 0.5
+            ys, xs = np.nonzero(vu)
+            hauteur, largeur = np.ptp(ys) + 1, np.ptp(xs) + 1
+            self.assertTrue(hauteur == 72 or largeur == 80)
+            rapport = largeur * 1.2 / hauteur   # 80 x 72 pavés en 4:3
+            self.assertAlmostEqual(rapport / (taille[0] / taille[1]), 1, delta=0.06)
+            cadre = vu[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            for cote in (cadre[0], cadre[-1], cadre[:, 0], cadre[:, -1]):
+                self.assertGreater(cote.mean(), 0.9)
+            self.assertFalse(cadre[hauteur // 2, largeur // 2])
+
     def test_duree_limitee(self):
         degrade = Image.linear_gradient('L')
         rapide = convertir_image(degrade, duree_max=0)

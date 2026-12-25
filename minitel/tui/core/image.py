@@ -97,35 +97,60 @@ _TRANSITIONS = np.array([[2 * len(set(apres) - set(avant)) for apres in _PAIRES]
 # Étapes de la conversion
 # ----------------------------------------------------------------------
 
-def _preparer(image: Image.Image) -> np.ndarray:
-    """Recadre en 4:3, réduit et renforce le contraste. Retourne la lumière."""
+def _recadrer(image: Image.Image) -> Image.Image:
+    """Coupe les bords pour obtenir une image 4:3, comme l'écran."""
+    l, h = image.size
+    if l * 3 > h * 4:
+        l2 = max(1, h * 4 // 3)
+        x = (l - l2) // 2
+        return image.crop((x, 0, x + l2, h))
+    # Sur une photo en hauteur, le sujet est plutôt en haut
+    h2 = max(1, l * 3 // 4)
+    y = (h - h2) // 4
+    return image.crop((0, y, l, y + h2))
+
+
+def _dimensions(l: int, h: int) -> tuple[int, int]:
+    """Taille en pavés de l'image entière, sans la déformer.
+
+    Arrondie à des blocs complets, pour que les bandes noires soient nettes
+    et ne coûtent presque rien à envoyer.
+    """
+    rapport = (l / h) / (4 / 3)   # l'écran est au format 4:3
+    colonnes = max(1, round(COLONNES * min(1, rapport)))
+    rangees = max(1, round(RANGEES * min(1, 1 / rapport)))
+    return colonnes * 2, rangees * 3
+
+
+def _preparer(image: Image.Image, remplir: bool) -> np.ndarray:
+    """Réduit l'image et renforce son contraste. Retourne la lumière."""
     image = ImageOps.exif_transpose(image)
     if 'A' in image.getbands() or 'transparency' in image.info:
         image = image.convert('RGBA')
         image = Image.alpha_composite(Image.new('RGBA', image.size, 'black'), image)
     image = image.convert('L')
 
-    l, h = image.size
-    if l * 3 > h * 4:
-        l2 = max(1, h * 4 // 3)
-        x = (l - l2) // 2
-        image = image.crop((x, 0, x + l2, h))
-    else:
-        # Sur une photo en hauteur, le sujet est plutôt en haut
-        h2 = max(1, l * 3 // 4)
-        y = (h - h2) // 4
-        image = image.crop((0, y, l, y + h2))
+    if remplir:
+        image = _recadrer(image)
+    largeur, hauteur = _dimensions(*image.size)
 
     lumiere = _vers_lumiere(np.asarray(image) / 255).astype(np.float32)
     reduite = Image.fromarray(lumiere).resize(
-        (LARGEUR, HAUTEUR), Image.Resampling.LANCZOS)
+        (largeur, hauteur), Image.Resampling.LANCZOS)
     pixels = _vers_pixel(np.asarray(reduite, dtype=float).clip(0, 1))
 
     bas, haut = np.percentile(pixels, [1, 99])
     if haut - bas > 0.05:   # sinon image presque unie : rien à étaler
         pixels = ((pixels - bas) / (haut - bas)).clip(0, 1)
     nettete = pixels - _filtrer(pixels, _noyau(1.5))
-    return _vers_lumiere((pixels + 0.5 * nettete).clip(0, 1))
+
+    # Centre l'image sur l'écran, bandes noires autour
+    ecran = np.zeros((HAUTEUR, LARGEUR))
+    y = (HAUTEUR - hauteur) // 6 * 3
+    x = (LARGEUR - largeur) // 4 * 2
+    ecran[y:y + hauteur, x:x + largeur] = _vers_lumiere(
+        (pixels + 0.5 * nettete).clip(0, 1))
+    return ecran
 
 
 def _choisir_blocs(cible, economie, duree_max) -> np.ndarray:
@@ -243,12 +268,16 @@ def _encoder(choix) -> list[int]:
 
 
 def convertir_image(image: Image.Image, economie: float = ECONOMIE,
-                    duree_max: float | None = None) -> list[int]:
+                    duree_max: float | None = None,
+                    remplir: bool = False) -> list[int]:
     """Convertit une image en séquence Vidéotex occupant tout l'écran.
 
     :param economie: importance donnée au nombre d'octets ; 0 pour la
         meilleure qualité.
     :param duree_max: temps de recherche maximal en secondes. L'image obtenue
         est toujours complète, simplement moins fine.
+    :param remplir: True pour remplir l'écran en coupant les bords, False
+        pour voir l'image entière avec des bandes noires si nécessaire.
     """
-    return _encoder(_choisir_blocs(_preparer(image), economie, duree_max))
+    return _encoder(_choisir_blocs(_preparer(image, remplir),
+                                   economie, duree_max))

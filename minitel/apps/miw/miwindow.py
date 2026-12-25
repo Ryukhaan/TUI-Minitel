@@ -7,7 +7,7 @@ from minitel.tui.core.mixel import Mixel
 from minitel.tui.keyboard import Key
 from minitel.tui.window.base import Window
 
-from .config import MAX_CONVERSION_TIME, SUPPORTED_FORMAT
+from .config import FILL_SCREEN, MAX_CONVERSION_TIME, SUPPORTED_FORMAT
 
 class WindowImage(Window):
 
@@ -31,7 +31,8 @@ class WindowImage(Window):
 
     def refresh(self):
         with Image.open(self.image_files[self.index]) as image:
-            self.sequence = convertir_image(image, duree_max=MAX_CONVERSION_TIME)
+            self.sequence = convertir_image(image, duree_max=MAX_CONVERSION_TIME,
+                                            remplir=FILL_SCREEN)
         self._has_new_seq = True
 
 
