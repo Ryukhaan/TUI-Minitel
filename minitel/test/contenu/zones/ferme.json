@@ -1,0 +1,5 @@
+{
+  "coffres": [["potion", 1], ["or", 50]],
+  "personnages": ["fermiere", "loup", "refugie"],
+  "cles": ["cle_grange"]
+}

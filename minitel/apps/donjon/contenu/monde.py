@@ -1,51 +1,51 @@
-"""Les lieux, les zones et ce qui les relie."""
+"""Le monde : des zones posées sur une même grille d'écrans, sur plusieurs niveaux.
+
+monde.json dit où se trouve chaque zone et à quoi elle ressemble ; zones/<nom>.txt est
+son plan, zones/<nom>.json ses coffres, ses habitants et ce que demandent ses portes. L'éditeur
+écrit ces fichiers.
+
+La `place` d'une zone est celle de son coin en haut à gauche : colonne et rangée d'écran,
+puis niveau (0 en surface, -1 dessous). Un plan fait un nombre entier d'écrans ; ceux que
+la zone n'occupe pas sont blancs, et une autre peut s'y trouver.
+"""
+import json
 from dataclasses import dataclass
+
+from . import DOSSIER
+from .textes import textes
+
+ZONES = DOSSIER / 'zones'
+ECRAN_L, ECRAN_H = 40, 14       # un écran, en cases
 
 
 @dataclass(frozen=True)
 class Lieu:
-    nom: str            # 28 caractères au plus
-    image: str          # fichier de contenu/dessins/, 52 x 42 points
-    arrivee: str        # message de la première visite, 38 caractères au plus
-    sources: tuple = () # parties de l'image qui éclairent par elles-mêmes
-    presente: bool = True   # montrer l'image en y entrant
+    nom: str            # 19 caractères au plus
+    arrivee: str = ''   # message de la première visite, 38 caractères au plus
+    image: str = None   # fichier de contenu/dessins/ ; le jeu ne la montre pas pour le moment
 
 
 @dataclass(frozen=True)
 class TypeZone:
-    lieux: dict
-    sombre: bool = True     # la torche y est nécessaire, et s'y use
+    place: tuple            # colonne, rangée, niveau
+    lieux: dict             # signe du sol : Lieu
+    sombre: bool = True     # la torche s'y use ; faux dans les villages, connus d'avance
+    mer: bool = False       # son eau est la mer : on la voit dès l'arrivée
     arbres: bool = False    # les murs sont des arbres
+    abri: bool = False      # on n'y tire pas l'arme, et l'on s'y réveille après la mort
     coffres: tuple = ()     # (objet ou 'or', nombre), dans l'ordre de lecture de la carte
+    personnages: tuple = () # clés de PERSONNAGES, dans le même ordre
+    cles: tuple = ()        # objet que demande chaque porte à clé, dans le même ordre
 
 
-CIERGES = ((22, 17, 30, 25), (5, 27, 11, 37), (41, 27, 47, 37))
+def _zone(nom, fiche) -> TypeZone:
+    contenu = json.loads((ZONES / f'{nom}.json').read_text(encoding='utf8'))
+    lieux = {signe: Lieu(**textes(f"lieu.{lieu['texte']}"), image=lieu.get('image'))
+             for signe, lieu in fiche['lieux'].items()}
+    return TypeZone(**{**fiche, 'place': tuple(fiche['place']), 'lieux': lieux},
+                    coffres=tuple(map(tuple, contenu['coffres'])),
+                    personnages=tuple(contenu['personnages']), cles=tuple(contenu['cles']))
 
-MONDE = {
-    'village': TypeZone({
-        '.': Lieu('VILLAGE DE SALM', 'village', 'Les volets se ferment à votre passage.'),
-        'e': Lieu('EGLISE', 'eglise', 'Un air froid monte par les dalles.'),
-    }, sombre=False, coffres=(('torche', 2), ('potion', 1))),
-    'foret': TypeZone({
-        '.': Lieu('FORET', 'foret', 'Entre les troncs, deux yeux brillent.'),
-    }, sombre=False, arbres=True, coffres=(('or', 30), ('potion', 1))),
-    'grotte': TypeZone({
-        '.': Lieu('GROTTE', 'grotte', "L'eau goutte, quelque part.", ((20, 0, 33, 33),)),
-        'g': Lieu('LE LAC NOIR', 'grotte', 'Une eau immobile sous la voûte.', ((20, 0, 33, 38),)),
-    }, coffres=(('or', 45), ('torche', 1))),
-    'catacombes': TypeZone({
-        '.': Lieu('GALERIE', 'couloir', "Un courant d'air vient du fond.",
-                  presente=False),
-        'c': Lieu('CRYPTE DES GISANTS', 'crypte', 'Les gisants semblent dormir.', CIERGES),
-        't': Lieu('TEMPLE OUBLIE', 'temple', "L'idole vous suit du regard.",
-                  ((0, 20, 5, 28), (47, 20, 51, 28))),
-    }, coffres=(('or', 25), ('torche', 1), ('potion', 1), ('or', 80), ('torche', 1))),
-}
 
-_LIAISONS = (
-    (('village', '1'), ('catacombes', '1')),
-    (('village', '2'), ('foret', '1')),
-    (('foret', '2'), ('grotte', '1')),
-    (('grotte', '2'), ('catacombes', '2')),   # raccourci, verrouillé côté catacombes
-)
-PASSAGES = {**dict(_LIAISONS), **{b: a for a, b in _LIAISONS}}
+MONDE = {nom: _zone(nom, fiche) for nom, fiche in
+         json.loads((DOSSIER / 'monde.json').read_text(encoding='utf8')).items()}

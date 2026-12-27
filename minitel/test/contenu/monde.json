@@ -1,0 +1,14 @@
+{
+  "village": {"place": [2, 7, 0], "sombre": false, "arbres": true, "abri": true, "lieux": {".": {"texte": "village", "image": "village"}}},
+  "plaine": {"place": [1, 4, 0], "arbres": true, "lieux": {".": {"texte": "plaine", "image": "plaine"}}},
+  "ferme": {"place": [1, 5, 0], "arbres": true, "lieux": {".": {"texte": "ferme", "image": "ferme"}}},
+  "foret": {"place": [2, 3, 0], "arbres": true, "lieux": {".": {"texte": "foret", "image": "foret"}}},
+  "grotte": {"place": [3, 4, -1], "lieux": {".": {"texte": "grotte", "image": "grotte"}, "g": {"texte": "lac", "image": "grotte"}}},
+  "catacombes": {"place": [2, 7, -1], "lieux": {".": {"texte": "galerie", "image": "couloir"}, "c": {"texte": "crypte", "image": "crypte"}, "t": {"texte": "temple", "image": "temple"}}},
+  "cimetiere": {"place": [3, 7, 0], "arbres": true, "lieux": {".": {"texte": "cimetiere"}}},
+  "sentier": {"place": [2, 2, 0], "arbres": true, "lieux": {".": {"texte": "sentier"}}},
+  "ville2": {"place": [0, 2, 0], "sombre": false, "abri": true, "lieux": {".": {"texte": "ville2"}}},
+  "caverne": {"place": [4, 1, -1], "lieux": {".": {"texte": "caverne"}}},
+  "rempart": {"place": [3, 1, 0], "lieux": {".": {"texte": "rempart"}}},
+  "chateau": {"place": [3, 0, 0], "lieux": {".": {"texte": "chateau"}}}
+}

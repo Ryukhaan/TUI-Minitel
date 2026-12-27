@@ -11,11 +11,12 @@ from minitel.tui.widget.widget import *
 
 from minitel.apps.terminal.terminal import TerminalScene
 from minitel.apps.dekstop.desktop import Desktop as SceneDesktop
+from minitel.apps.donjon.jeu import Donjon
 
 PERIPHERIQUE = '/dev/cu.usbserial-A5069RR4'   # sous Windows : 'COM6'
 
 
-def demarrer(minitel: Minitel, dossier: Path):
+def demarrer(minitel: Minitel, dossier: Path, donjon=False):
     minitel.deviner_vitesse()
     minitel.identifier()
 
@@ -34,8 +35,10 @@ def demarrer(minitel: Minitel, dossier: Path):
     KeyboardController.init(minitel)
     Graphics.init(minitel)
     Graphics.reset_attributes()
-    desktop = SceneDesktop(start_path=dossier.resolve())
-    SceneManager.run(desktop)
+    SceneManager.run(Donjon() if donjon else SceneDesktop(start_path=dossier.resolve()))
+    # Sans cela, la dernière image resterait et on croirait le programme bloqué
+    minitel.efface('tout')
+    minitel.flush()
     #SceneManager.run(TerminalScene(Path(".").resolve()))
 
 
@@ -47,15 +50,22 @@ if __name__ == "__main__":
                         help="simulateur : attente ajoutée à chaque envoi, en ms")
     parser.add_argument('--peripherique', default=PERIPHERIQUE,
                         help="port série du Minitel (défaut : %(default)s)")
+    parser.add_argument('--donjon', action='store_true',
+                        help="lance directement le jeu ; le quitter ferme MoDEM")
+    parser.add_argument('--editeur', action='store_true',
+                        help="ouvre l'éditeur du jeu dans le navigateur, sans Minitel")
     parser.add_argument('dossier', nargs='?', type=Path, default=Path("assets"),
                         help="dossier ouvert au démarrage (défaut : assets)")
     args = parser.parse_args()
 
-    if args.simulateur:
+    if args.editeur:
+        from minitel.apps.donjon.editeur.serveur import lancer
+        lancer()
+    elif args.simulateur:
         from minitel.simulateur import SerieSimulee
         from minitel.simulateur.fenetre import Fenetre
         serie = SerieSimulee(latence=args.latence / 1000)
         Fenetre(serie).executer(
-            lambda: demarrer(Minitel(serie=serie), args.dossier))
+            lambda: demarrer(Minitel(serie=serie), args.dossier, args.donjon))
     else:
-        demarrer(Minitel(args.peripherique), args.dossier)
+        demarrer(Minitel(args.peripherique), args.dossier, args.donjon)

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Éditeur du donjon</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<header>
+  <nav id="onglets">
+    <button data-onglet="images">Images</button>
+    <button data-onglet="cartes">Cartes</button>
+    <button data-onglet="monstres">Monstres</button>
+    <button data-onglet="objets">Objets</button>
+  </nav>
+  <p id="avis" role="status"></p>
+  <button id="annuler" title="Cmd+Z">Annuler</button>
+  <button id="retablir" title="Cmd+Maj+Z">Rétablir</button>
+  <button id="enregistrer" class="fort" title="Cmd+S">Enregistrer</button>
+</header>
+<main id="ecran"><p>Chargement…</p></main>
+<script type="module" src="app.js"></script>
+</html>

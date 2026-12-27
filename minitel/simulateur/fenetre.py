@@ -34,6 +34,7 @@ class Fenetre:
         self.serie = serie
         self.terminal = serie.terminal
         self.erreur = None
+        self.fini = False
         self._precedent = None
 
         self.racine = tk.Tk()
@@ -91,6 +92,9 @@ class Fenetre:
     # ------------------------------------------------------------------
 
     def _rafraichir(self):
+        if self.fini:
+            self.racine.destroy()
+            return
         self.serie.avancer()
         eteint = int(time.monotonic() * 2) % 2 == 1
         with self.serie.verrou:
@@ -113,7 +117,8 @@ class Fenetre:
         self.racine.after(PERIODE, self._rafraichir)
 
     def executer(self, programme):
-        """Lance `programme` en arrière-plan et affiche la fenêtre.
+        """Lance `programme` en arrière-plan et affiche la fenêtre, qui se ferme avec
+        lui ; elle reste ouverte s'il échoue, pour montrer l'erreur.
 
         tkinter exige le fil principal sur macOS, c'est donc le programme
         testé qui tourne dans un autre fil.
@@ -121,6 +126,7 @@ class Fenetre:
         def lancer():
             try:
                 programme()
+                self.fini = True
             except Exception as erreur:
                 traceback.print_exc()
                 self.erreur = repr(erreur)

@@ -1,0 +1,187 @@
+{
+  "loup": {
+    "famille": "bete",
+    "lettre": "W",
+    "dessin": "loup",
+    "force": 3,
+    "vitalite": 2,
+    "esquive": 4,
+    "vue": 4,
+    "errant": true,
+    "membres": {
+      "corps": {"texte": "corps", "vie": 75, "defense": 0, "place": [13, 8]},
+      "tête": {"texte": "gueule", "vie": 50, "defense": 0, "place": [4, 8]},
+      "bras 1": {"texte": "griffe", "vie": 25, "defense": 0, "place": [9, 13]},
+      "jambes": {"texte": "pattes", "vie": 25, "defense": 0, "place": [20, 13]}
+    },
+    "attaques": [
+      {
+        "partie": "tête",
+        "puissance": 20,
+        "difficulte": 4,
+        "poids": 3,
+        "visibilite": "evidente",
+        "annonce": "crocs"
+      },
+      {
+        "partie": "bras 1",
+        "puissance": 15,
+        "difficulte": 3,
+        "poids": 2,
+        "visibilite": "evidente",
+        "annonce": "griffe"
+      },
+      {
+        "partie": "jambes",
+        "puissance": 25,
+        "difficulte": 6,
+        "poids": 1,
+        "visibilite": "normale",
+        "annonce": "bond"
+      }
+    ]
+  },
+  "gisant": {
+    "famille": "ombre",
+    "lettre": "G",
+    "dessin": "squelette",
+    "force": 4,
+    "dexterite": 3,
+    "vitalite": 4,
+    "or_": 25,
+    "errant": true,
+    "membres": {
+      "corps": {"texte": "corps", "vie": 125, "defense": 0, "place": [12, 10]},
+      "tête": {"texte": "tete", "vie": 75, "defense": 0, "place": [12, 4]},
+      "bras 1": {"texte": "ecu", "vie": 25, "defense": 0, "place": [7, 8]},
+      "bras 2": {"texte": "lame", "vie": 50, "defense": 0, "place": [18, 8]},
+      "jambes": {"texte": "jambes", "vie": 50, "defense": 0, "place": [15, 13]}
+    },
+    "attaques": [
+      {
+        "partie": "bras 1",
+        "puissance": 25,
+        "difficulte": 3,
+        "poids": 3,
+        "visibilite": "normale",
+        "annonce": "ecu"
+      },
+      {
+        "partie": "bras 2",
+        "puissance": 70,
+        "difficulte": 8,
+        "poids": 2,
+        "visibilite": "discrete",
+        "annonce": "lame"
+      },
+      {
+        "partie": "tête",
+        "puissance": 40,
+        "difficulte": 5,
+        "poids": 1,
+        "visibilite": "masquee",
+        "annonce": "machoire"
+      },
+      {
+        "partie": "jambes",
+        "puissance": 30,
+        "difficulte": 4,
+        "poids": 1,
+        "visibilite": "normale",
+        "annonce": "charge"
+      }
+    ]
+  },
+  "goule": {
+    "famille": "ombre",
+    "lettre": "U",
+    "dessin": "goule",
+    "force": 4,
+    "dexterite": 3,
+    "vitalite": 3,
+    "esquive": 4,
+    "membres": {
+      "corps": {"texte": "corps", "vie": 90, "defense": 2, "place": [6, 12]},
+      "tête": {"texte": "tete", "vie": 45, "defense": 0, "place": [16, 5], "effet": "rien"},
+      "bras 1": {"texte": "main", "vie": 25, "defense": 0, "place": [4, 8]},
+      "bras 2": {"texte": "pattes", "vie": 40, "defense": 0, "place": [16, 9]}
+    },
+    "attaques": [
+      {
+        "partie": "tête",
+        "puissance": 5,
+        "difficulte": 2,
+        "poids": 2,
+        "visibilite": "masquee",
+        "annonce": "sourit"
+      },
+      {
+        "partie": "bras 2",
+        "puissance": 60,
+        "difficulte": 4,
+        "poids": 1,
+        "visibilite": "masquee",
+        "annonce": "tend"
+      },
+      {
+        "partie": "bras 1",
+        "puissance": 25,
+        "difficulte": 3,
+        "poids": 4,
+        "visibilite": "normale",
+        "annonce": "penche"
+      },
+      {
+        "partie": "corps",
+        "puissance": 5,
+        "difficulte": 2,
+        "poids": 2,
+        "visibilite": "normale",
+        "annonce": "goule_1"
+      }
+    ]
+  },
+  "luna": {
+    "famille": "humain",
+    "lettre": "L",
+    "dessin": "luna",
+    "force": 3,
+    "dexterite": 3,
+    "charisme": 2,
+    "vitalite": 3,
+    "or_": 40,
+    "membres": {
+      "corps": {"texte": "corps", "vie": 125, "defense": 0, "place": null},
+      "tête": {"texte": "tete", "vie": 75, "defense": 0, "place": null},
+      "bras 1": {"texte": "dague", "vie": 50, "defense": 0, "place": null},
+      "bras 2": {"texte": "main", "vie": 25, "defense": 0, "place": null},
+      "jambes": {"texte": "jambes", "vie": 50, "defense": 0, "place": null}
+    },
+    "attaques": [
+      {
+        "partie": "bras 1",
+        "puissance": 35,
+        "difficulte": 4,
+        "poids": 3,
+        "visibilite": "normale",
+        "annonce": "dague"
+      },
+      {
+        "partie": "bras 2",
+        "puissance": 25,
+        "difficulte": 3,
+        "poids": 2,
+        "visibilite": "discrete",
+        "annonce": "gorge"
+      },
+      {
+        "partie": "jambes",
+        "puissance": 75,
+        "difficulte": 7,
+        "poids": 1,
+        "visibilite": "discrete",
+        "annonce": "elan"
+      }
+    ]
+  }
+}

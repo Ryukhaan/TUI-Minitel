@@ -1,0 +1,13 @@
+{
+  "potion": {"prix": 20, "effets": {"soin": 75}},
+  "ether": {"prix": 30, "effets": {"mana": 50}},
+  "cle_grange": {"important": true, "consommable": false},
+  "torche": {"prix": 15, "effets": {"flamme": 1}},
+  "epee": {"emplacement": "main droite", "prix": 30, "puissance": [8, 12], "competence": {"texte": "parer", "adresse": 1}},
+  "hache": {"emplacement": "main droite", "prix": 60, "puissance": [8, 12], "competence": {"texte": "fendre", "facteur": 1.5, "risque": 1.25}},
+  "bouclier": {"emplacement": "main gauche", "prix": 50, "competence": {"texte": "brandir", "defense": 40, "recharge": 3}},
+  "cuir": {"emplacement": "corps", "prix": 40, "defense": 5},
+  "capuche": {"emplacement": "tête", "prix": 70, "traits": {"discretion": 2}},
+  "bague": {"emplacement": "bague", "prix": 80, "traits": {"adresse": 1}},
+  "lanterne": {"emplacement": "lampe", "prix": 90, "traits": {"portee": 1}}
+}

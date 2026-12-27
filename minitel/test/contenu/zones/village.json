@@ -1,0 +1,5 @@
+{
+  "coffres": [["potion", 1], ["potion", 1], ["potion", 1]],
+  "personnages": ["marchande", "armurier", "maire"],
+  "cles": []
+}

@@ -24,6 +24,17 @@ générés se trouveront alors dans _build/html.
 
 sudo python setup.py install
 
-## 3. Exemples
+## 3. Lancement
+
+```bash
+python main.py                          # le bureau, sur le Minitel
+python main.py --donjon                 # le jeu Donjon Vidéotex, directement
+python main.py --simulateur --donjon    # le jeu, dans une fenêtre
+python main.py --editeur                # l'éditeur du jeu : images, cartes, monstres
+```
+
+`--peripherique` indique le port série du Minitel.
+
+## 4. Exemples
 
 Le sous-répertoire test contient quelques exemples d’utilisation de la bibliothèque.
